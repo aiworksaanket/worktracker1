@@ -1,0 +1,348 @@
+/**
+ * Database & domain types.
+ *
+ * Part 1 models the `profiles` table (auth + roles).
+ * Part 2 adds the campaign foundation: `campaigns` plus the global library
+ * tables (`tactics`, `regions`, `languages`, `nameplates`). Tracker tables
+ * (stages, tasks, etc.) come in later phases.
+ */
+
+/** Application roles. Admin = full access, Team = limited access. */
+export type Role = "admin" | "team";
+
+/** A row in the `profiles` table, linked 1:1 to `auth.users.id`. */
+export type Profile = {
+  id: string;
+  full_name: string | null;
+  role: Role;
+  created_at: string;
+};
+
+/**
+ * Campaign lifecycle status.
+ * - active: editable by team users
+ * - locked: read-only (admin rules added later)
+ * - archived: historical
+ */
+export type CampaignStatus = "active" | "locked" | "archived";
+
+/**
+ * A campaign. `campaign_type` is stored as text for future flexibility even
+ * though Version 1 only supports "P&S".
+ */
+export type Campaign = {
+  id: string;
+  name: string;
+  campaign_type: string;
+  start_date: string | null;
+  end_date: string | null;
+  status: CampaignStatus;
+  copied_from_campaign_id: string | null;
+  created_at: string;
+};
+
+/** Global tactic library row (e.g. Display, Demand Gen, YouTube). */
+export type Tactic = {
+  id: string;
+  name: string;
+  active: boolean;
+  created_at: string;
+};
+
+/** Global region library row. */
+export type Region = {
+  id: string;
+  name: string;
+  active: boolean;
+  created_at: string;
+};
+
+/** Global language library row (ISO-style `code`). */
+export type Language = {
+  id: string;
+  code: string;
+  active: boolean;
+  created_at: string;
+};
+
+/** Global nameplate library row. */
+export type Nameplate = {
+  id: string;
+  name: string;
+  active: boolean;
+  created_at: string;
+};
+
+/** Execution status of a tracker item. Stored as text for future extensibility. */
+export type TrackerItemStatus = "pending" | "live";
+
+/**
+ * Campaign + Tactic + Region (text) row.
+ * region_name is stored as plain text — no FK to a regions table.
+ */
+export type CampaignStructure = {
+  id: string;
+  campaign_id: string;
+  tactic_id: string;
+  region_name: string;
+  created_at: string;
+};
+
+/** Join between a campaign_structure and a language. */
+export type CampaignStructureLanguage = {
+  id: string;
+  campaign_structure_id: string;
+  language_id: string;
+  created_at: string;
+};
+
+/** Join between a campaign_structure and a nameplate. */
+export type CampaignStructureNameplate = {
+  id: string;
+  campaign_structure_id: string;
+  nameplate_id: string;
+  created_at: string;
+};
+
+/**
+ * One immutable history row written by a Postgres trigger after every
+ * successful status change on a `campaign_tracker_items` row.
+ */
+export type TrackerHistory = {
+  id: string;
+  campaign_id: string;
+  tracker_item_id: string;
+  nameplate_id: string;
+  language_id: string;
+  old_status: string;
+  new_status: string;
+  changed_by: string | null;
+  created_at: string;
+};
+
+/**
+ * One execution-state row per (campaign_structure, nameplate, language).
+ * campaign_structure_id scopes the item to a specific Region + Tactic.
+ * campaign_id is kept as a denormalized convenience column.
+ */
+export type TrackerItem = {
+  id: string;
+  campaign_id: string;
+  campaign_structure_id: string;
+  nameplate_id: string;
+  language_id: string;
+  status: TrackerItemStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+/**
+ * Minimal Supabase `Database` shape consumed by the typed clients.
+ * Extend the `Tables` map as new tables are added in later phases.
+ */
+export type Database = {
+  public: {
+    Tables: {
+      profiles: {
+        Row: Profile;
+        Insert: {
+          id: string;
+          full_name?: string | null;
+          role?: Role;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          full_name?: string | null;
+          role?: Role;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      campaigns: {
+        Row: Campaign;
+        Insert: {
+          id?: string;
+          name: string;
+          campaign_type?: string;
+          start_date?: string | null;
+          end_date?: string | null;
+          status?: CampaignStatus;
+          copied_from_campaign_id?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          campaign_type?: string;
+          start_date?: string | null;
+          end_date?: string | null;
+          status?: CampaignStatus;
+          copied_from_campaign_id?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      tactics: {
+        Row: Tactic;
+        Insert: {
+          id?: string;
+          name: string;
+          active?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          active?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      regions: {
+        Row: Region;
+        Insert: {
+          id?: string;
+          name: string;
+          active?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          active?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      languages: {
+        Row: Language;
+        Insert: {
+          id?: string;
+          code: string;
+          active?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          code?: string;
+          active?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      nameplates: {
+        Row: Nameplate;
+        Insert: {
+          id?: string;
+          name: string;
+          active?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          active?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_structures: {
+        Row: CampaignStructure;
+        Insert: {
+          id?: string;
+          campaign_id: string;
+          tactic_id: string;
+          region_name: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_id?: string;
+          tactic_id?: string;
+          region_name?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_structure_languages: {
+        Row: CampaignStructureLanguage;
+        Insert: {
+          id?: string;
+          campaign_structure_id: string;
+          language_id: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_structure_id?: string;
+          language_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_structure_nameplates: {
+        Row: CampaignStructureNameplate;
+        Insert: {
+          id?: string;
+          campaign_structure_id: string;
+          nameplate_id: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_structure_id?: string;
+          nameplate_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_tracker_items: {
+        Row: TrackerItem;
+        Insert: {
+          id?: string;
+          campaign_id: string;
+          campaign_structure_id: string;
+          nameplate_id: string;
+          language_id: string;
+          status?: TrackerItemStatus;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_id?: string;
+          campaign_structure_id?: string;
+          nameplate_id?: string;
+          language_id?: string;
+          status?: TrackerItemStatus;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_tracker_history: {
+        Row: TrackerHistory;
+        Insert: {
+          id?: string;
+          campaign_id: string;
+          tracker_item_id: string;
+          nameplate_id: string;
+          language_id: string;
+          old_status: string;
+          new_status: string;
+          changed_by?: string | null;
+          created_at?: string;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+    };
+    Views: Record<string, never>;
+    Functions: Record<string, never>;
+    Enums: {
+      user_role: Role;
+      campaign_status: CampaignStatus;
+    };
+  };
+}

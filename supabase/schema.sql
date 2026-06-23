@@ -1,0 +1,412 @@
+-- Campaign Operations Tracker — Part 1 schema
+--
+-- Run this MANUALLY in the Supabase SQL Editor (Dashboard -> SQL Editor).
+-- Migrations are intentionally NOT run automatically.
+--
+-- Scope (Part 1): authentication + role-based access only.
+-- Users are created manually in Supabase Auth; a matching `profiles` row is
+-- created here. Tracker tables are added in later phases.
+
+-- 1. Role enum: admin (full access) | team (limited access).
+do $$
+begin
+  if not exists (select 1 from pg_type where typname = 'user_role') then
+    create type public.user_role as enum ('admin', 'team');
+  end if;
+end
+$$;
+
+-- 2. profiles table, linked 1:1 to auth.users.
+create table if not exists public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  full_name text,
+  role public.user_role not null default 'team',
+  created_at timestamptz not null default now()
+);
+
+-- 3. Row Level Security.
+alter table public.profiles enable row level security;
+
+-- Authenticated users can read their own profile (used by server-side
+-- session/profile fetch). Recreate idempotently.
+drop policy if exists "Users can view own profile" on public.profiles;
+create policy "Users can view own profile"
+  on public.profiles
+  for select
+  to authenticated
+  using (auth.uid() = id);
+
+-- Users can update their own profile (name only, in practice).
+drop policy if exists "Users can update own profile" on public.profiles;
+create policy "Users can update own profile"
+  on public.profiles
+  for update
+  to authenticated
+  using (auth.uid() = id)
+  with check (auth.uid() = id);
+
+-- NOTE: Inserts/role changes are performed by an admin via the Supabase
+-- dashboard or the service role key (which bypasses RLS). No public insert
+-- policy is defined so the `team`/`admin` role cannot be self-assigned.
+
+-- ---------------------------------------------------------------------------
+-- Manual user setup example (run after creating a user in Auth -> Users):
+--
+--   insert into public.profiles (id, full_name, role)
+--   values ('<auth-user-uuid>', 'Jane Doe', 'admin');
+-- ---------------------------------------------------------------------------
+
+
+-- ===========================================================================
+-- Part 2 — Campaign Foundation
+--
+-- Data structure for the tracker. NO tracker UI / drag-and-drop here.
+-- RLS: authenticated users get READ access only. No insert/update/delete
+-- policies and no public (anon) access. Mutations are performed via the
+-- service role / dashboard until write flows are designed in a later phase.
+-- ===========================================================================
+
+-- Campaign lifecycle status. Stored as text (with a check) per spec; an enum
+-- is also defined in types for the typed client.
+do $$
+begin
+  if not exists (select 1 from pg_type where typname = 'campaign_status') then
+    create type public.campaign_status as enum ('active', 'locked', 'archived');
+  end if;
+end
+$$;
+
+-- 1. campaigns
+create table if not exists public.campaigns (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  -- Version 1 only supports 'P&S'; kept as text for future flexibility.
+  campaign_type text not null default 'P&S',
+  start_date date,
+  end_date date,
+  status public.campaign_status not null default 'active',
+  -- Self-reference for the future "copy campaign" feature (not built yet).
+  copied_from_campaign_id uuid references public.campaigns (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+-- 2. tactics (global library)
+create table if not exists public.tactics (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- 3. regions (global library) — no seed data yet
+create table if not exists public.regions (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- 4. languages (global library) — no seed data yet
+create table if not exists public.languages (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- 5. nameplates (global library) — no seed data yet
+create table if not exists public.nameplates (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- Row Level Security: enable + authenticated read-only on all Part 2 tables.
+alter table public.campaigns enable row level security;
+alter table public.tactics enable row level security;
+alter table public.regions enable row level security;
+alter table public.languages enable row level security;
+alter table public.nameplates enable row level security;
+
+drop policy if exists "Authenticated can read campaigns" on public.campaigns;
+create policy "Authenticated can read campaigns"
+  on public.campaigns for select to authenticated using (true);
+
+-- Part 3: authenticated users can create campaigns (copy-from flow).
+-- Still no update/delete policies (lifecycle + role rules come later).
+drop policy if exists "Authenticated can create campaigns" on public.campaigns;
+create policy "Authenticated can create campaigns"
+  on public.campaigns for insert to authenticated with check (true);
+
+drop policy if exists "Authenticated can read tactics" on public.tactics;
+create policy "Authenticated can read tactics"
+  on public.tactics for select to authenticated using (true);
+
+drop policy if exists "Authenticated can read regions" on public.regions;
+create policy "Authenticated can read regions"
+  on public.regions for select to authenticated using (true);
+
+drop policy if exists "Authenticated can read languages" on public.languages;
+create policy "Authenticated can read languages"
+  on public.languages for select to authenticated using (true);
+
+drop policy if exists "Authenticated can read nameplates" on public.nameplates;
+create policy "Authenticated can read nameplates"
+  on public.nameplates for select to authenticated using (true);
+
+-- ===========================================================================
+-- Part 4 — Global Libraries (Languages, Nameplates)
+--
+-- Authenticated users can INSERT and UPDATE these library rows. Update enables
+-- soft delete (set active = false); records are never hard-deleted, so NO
+-- delete policies are defined.
+-- ===========================================================================
+
+drop policy if exists "Authenticated can create languages" on public.languages;
+create policy "Authenticated can create languages"
+  on public.languages for insert to authenticated with check (true);
+
+drop policy if exists "Authenticated can update languages" on public.languages;
+create policy "Authenticated can update languages"
+  on public.languages for update to authenticated using (true) with check (true);
+
+drop policy if exists "Authenticated can create nameplates" on public.nameplates;
+create policy "Authenticated can create nameplates"
+  on public.nameplates for insert to authenticated with check (true);
+
+drop policy if exists "Authenticated can update nameplates" on public.nameplates;
+create policy "Authenticated can update nameplates"
+  on public.nameplates for update to authenticated using (true) with check (true);
+
+-- ===========================================================================
+-- Part 6 — Campaign Structure Builder
+--
+-- Unique index: a campaign cannot have the same tactic+region combination
+-- more than once. `create unique index if not exists` is idempotent.
+-- ===========================================================================
+
+create unique index if not exists uniq_campaign_structures_tactic_region
+  on public.campaign_structures (campaign_id, tactic_id, region_name);
+
+-- ===========================================================================
+-- Part 5 — Campaign Structure Foundation
+--
+-- Three tables that model the tracker hierarchy:
+--   Campaign → campaign_structures (Campaign + Tactic + Region)
+--            → campaign_structure_languages
+--            → campaign_structure_nameplates
+--
+-- region_name is stored as plain text (not a FK) because regions may change
+-- frequently and flexibility is preferred over referential rigidity.
+--
+-- RLS: authenticated users may SELECT, INSERT, and UPDATE all three tables.
+-- No DELETE policies are defined (soft management deferred to a later phase).
+-- ===========================================================================
+
+-- 1. campaign_structures -------------------------------------------------------
+create table if not exists public.campaign_structures (
+  id                  uuid primary key default gen_random_uuid(),
+  campaign_id         uuid not null references public.campaigns (id),
+  tactic_id           uuid not null references public.tactics (id),
+  region_name         text not null,
+  created_at          timestamptz not null default now()
+);
+
+alter table public.campaign_structures enable row level security;
+
+drop policy if exists "Authenticated can read campaign_structures" on public.campaign_structures;
+create policy "Authenticated can read campaign_structures"
+  on public.campaign_structures for select to authenticated using (true);
+
+drop policy if exists "Authenticated can create campaign_structures" on public.campaign_structures;
+create policy "Authenticated can create campaign_structures"
+  on public.campaign_structures for insert to authenticated with check (true);
+
+drop policy if exists "Authenticated can update campaign_structures" on public.campaign_structures;
+create policy "Authenticated can update campaign_structures"
+  on public.campaign_structures for update to authenticated using (true) with check (true);
+
+-- 2. campaign_structure_languages ----------------------------------------------
+create table if not exists public.campaign_structure_languages (
+  id                      uuid primary key default gen_random_uuid(),
+  campaign_structure_id   uuid not null references public.campaign_structures (id),
+  language_id             uuid not null references public.languages (id),
+  created_at              timestamptz not null default now()
+);
+
+alter table public.campaign_structure_languages enable row level security;
+
+drop policy if exists "Authenticated can read campaign_structure_languages" on public.campaign_structure_languages;
+create policy "Authenticated can read campaign_structure_languages"
+  on public.campaign_structure_languages for select to authenticated using (true);
+
+drop policy if exists "Authenticated can create campaign_structure_languages" on public.campaign_structure_languages;
+create policy "Authenticated can create campaign_structure_languages"
+  on public.campaign_structure_languages for insert to authenticated with check (true);
+
+drop policy if exists "Authenticated can update campaign_structure_languages" on public.campaign_structure_languages;
+create policy "Authenticated can update campaign_structure_languages"
+  on public.campaign_structure_languages for update to authenticated using (true) with check (true);
+
+-- 3. campaign_structure_nameplates ---------------------------------------------
+create table if not exists public.campaign_structure_nameplates (
+  id                      uuid primary key default gen_random_uuid(),
+  campaign_structure_id   uuid not null references public.campaign_structures (id),
+  nameplate_id            uuid not null references public.nameplates (id),
+  created_at              timestamptz not null default now()
+);
+
+alter table public.campaign_structure_nameplates enable row level security;
+
+drop policy if exists "Authenticated can read campaign_structure_nameplates" on public.campaign_structure_nameplates;
+create policy "Authenticated can read campaign_structure_nameplates"
+  on public.campaign_structure_nameplates for select to authenticated using (true);
+
+drop policy if exists "Authenticated can create campaign_structure_nameplates" on public.campaign_structure_nameplates;
+create policy "Authenticated can create campaign_structure_nameplates"
+  on public.campaign_structure_nameplates for insert to authenticated with check (true);
+
+drop policy if exists "Authenticated can update campaign_structure_nameplates" on public.campaign_structure_nameplates;
+create policy "Authenticated can update campaign_structure_nameplates"
+  on public.campaign_structure_nameplates for update to authenticated using (true) with check (true);
+
+-- Seed data: default tactics only (idempotent via unique name).
+insert into public.tactics (name)
+values
+  ('Display'),
+  ('Demand Gen'),
+  ('YouTube'),
+  ('Social'),
+  ('3P Tags')
+on conflict (name) do nothing;
+
+-- ===========================================================================
+-- Part 9A — Tracker Execution State
+--
+-- campaign_tracker_items stores one row per (campaign, nameplate, language)
+-- combination. Status starts as 'pending'; 'live' is set when the item goes
+-- live. Kept separate from structure tables so structural edits and execution
+-- state evolve independently.
+--
+-- status is stored as text for future flexibility
+-- (e.g. approval_pending, qa_completed).
+-- ===========================================================================
+
+create table if not exists public.campaign_tracker_items (
+  id           uuid primary key default gen_random_uuid(),
+  campaign_id  uuid not null references public.campaigns (id),
+  nameplate_id uuid not null references public.nameplates (id),
+  language_id  uuid not null references public.languages (id),
+  status       text not null default 'pending',
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+-- One tracker item per (campaign, nameplate, language) combination.
+create unique index if not exists uniq_campaign_tracker_item
+  on public.campaign_tracker_items (campaign_id, nameplate_id, language_id);
+
+alter table public.campaign_tracker_items enable row level security;
+
+drop policy if exists "Authenticated can read campaign_tracker_items" on public.campaign_tracker_items;
+create policy "Authenticated can read campaign_tracker_items"
+  on public.campaign_tracker_items for select to authenticated using (true);
+
+drop policy if exists "Authenticated can create campaign_tracker_items" on public.campaign_tracker_items;
+create policy "Authenticated can create campaign_tracker_items"
+  on public.campaign_tracker_items for insert to authenticated with check (true);
+
+drop policy if exists "Authenticated can update campaign_tracker_items" on public.campaign_tracker_items;
+create policy "Authenticated can update campaign_tracker_items"
+  on public.campaign_tracker_items for update to authenticated using (true) with check (true);
+
+-- Trigger: auto-set updated_at on every UPDATE (database-managed).
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists set_campaign_tracker_items_updated_at on public.campaign_tracker_items;
+create trigger set_campaign_tracker_items_updated_at
+  before update on public.campaign_tracker_items
+  for each row
+  execute procedure public.set_updated_at();
+
+-- ===========================================================================
+-- Part 10 — Final V1 Package
+-- ===========================================================================
+
+-- Allow admin users to update campaign status (active → locked → archived).
+-- The role check reads from profiles at the time of each DML statement.
+drop policy if exists "Admins can update campaigns" on public.campaigns;
+create policy "Admins can update campaigns"
+  on public.campaigns for update to authenticated
+  using (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+-- History table: one append-only row per tracker status change.
+-- No UPDATE or DELETE policies — history is immutable.
+create table if not exists public.campaign_tracker_history (
+  id              uuid primary key default gen_random_uuid(),
+  campaign_id     uuid not null references public.campaigns (id),
+  tracker_item_id uuid not null references public.campaign_tracker_items (id),
+  nameplate_id    uuid not null references public.nameplates (id),
+  language_id     uuid not null references public.languages (id),
+  old_status      text not null,
+  new_status      text not null,
+  changed_by      uuid references public.profiles (id),
+  created_at      timestamptz not null default now()
+);
+
+alter table public.campaign_tracker_history enable row level security;
+
+drop policy if exists "Authenticated can read campaign_tracker_history" on public.campaign_tracker_history;
+create policy "Authenticated can read campaign_tracker_history"
+  on public.campaign_tracker_history for select to authenticated using (true);
+
+drop policy if exists "Authenticated can create campaign_tracker_history" on public.campaign_tracker_history;
+create policy "Authenticated can create campaign_tracker_history"
+  on public.campaign_tracker_history for insert to authenticated with check (true);
+
+-- Trigger: log every status change on campaign_tracker_items.
+-- auth.uid() is available in trigger context via the PostgREST session JWT.
+-- Triggers bypass RLS, so the INSERT always succeeds regardless of the
+-- authenticated user; the changed_by value is still captured correctly.
+create or replace function public.log_tracker_status_change()
+returns trigger
+language plpgsql
+as $$
+begin
+  if old.status <> new.status then
+    insert into public.campaign_tracker_history
+      (campaign_id, tracker_item_id, nameplate_id, language_id,
+       old_status, new_status, changed_by)
+    values
+      (new.campaign_id, new.id, new.nameplate_id, new.language_id,
+       old.status, new.status, auth.uid());
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists log_tracker_status_change_trigger on public.campaign_tracker_items;
+create trigger log_tracker_status_change_trigger
+  after update on public.campaign_tracker_items
+  for each row
+  execute procedure public.log_tracker_status_change();
