@@ -4,7 +4,6 @@ import { useState, useMemo } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { LogoutButton } from "@/components/logout-button";
 
 // ── Exported types (consumed by the server page) ──────────────────────────────
 
@@ -43,40 +42,19 @@ function calcPct(live: number, total: number): number {
   return Math.round((live / total) * 100);
 }
 
-
 // ── Sub-components ────────────────────────────────────────────────────────────
-
-function StatCard({
-  label,
-  value,
-}: {
-  label: string;
-  value: string | number;
-}) {
-  return (
-    <div className="flex flex-col gap-1 min-w-[90px]">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="text-xl font-bold tabular-nums">{value}</span>
-    </div>
-  );
-}
 
 function ProgressBar({
   value,
-  className,
+  thin,
 }: {
   value: number;
-  className?: string;
+  thin?: boolean;
 }) {
   return (
-    <div
-      className={cn(
-        "h-2 w-full rounded-full bg-muted overflow-hidden",
-        className
-      )}
-    >
+    <div className={cn("w-full rounded-full bg-muted overflow-hidden", thin ? "h-1" : "h-2")}>
       <div
-        className="h-full rounded-full bg-foreground transition-all duration-500"
+        className="h-full rounded-full bg-primary transition-all duration-500"
         style={{ width: `${value}%` }}
       />
     </div>
@@ -98,24 +76,26 @@ function RegionCard({
     <button
       onClick={onClick}
       className={cn(
-        "flex flex-col gap-3 rounded-xl border p-5 text-left transition-all",
+        "flex flex-col gap-3 rounded-lg border p-6 text-left transition-all duration-200",
         selected
-          ? "border-foreground bg-muted/30"
-          : "bg-card hover:bg-muted/20"
+          ? "border-primary bg-card shadow-[0_4px_12px_rgba(0,0,0,0.05)]"
+          : "border-border bg-card hover:border-primary hover:shadow-[0_4px_12px_rgba(0,0,0,0.05)]"
       )}
+      style={{ transform: "translateY(0)" }}
+      onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.transform = "translateY(-2px)"; }}
+      onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.transform = "translateY(0)"; }}
     >
       <div className="flex items-center justify-between">
-        <span className="font-semibold text-base">{region.name}</span>
-        <span className="text-lg font-bold tabular-nums">{p}%</span>
+        <span className="text-base font-bold text-foreground">{region.name}</span>
+        <span className="text-base font-bold tabular-nums text-foreground">{p}%</span>
       </div>
-      <ProgressBar value={p} />
-      <div className="flex gap-4 text-xs text-muted-foreground">
+      <ProgressBar value={p} thin />
+      <div className="flex gap-4 text-sm text-muted-foreground">
         <span>
-          <span className="font-semibold text-foreground">{region.liveItems}</span>{" "}
-          done
+          <strong className="text-foreground tabular-nums">{region.liveItems}</strong>{" "}done
         </span>
         <span>
-          <span className="font-semibold text-foreground">{pending}</span> pending
+          <strong className="text-foreground tabular-nums">{pending}</strong>{" "}pending
         </span>
       </div>
     </button>
@@ -124,69 +104,52 @@ function RegionCard({
 
 function TacticTable({ region }: { region: RegionSummary }) {
   return (
-    <div className="rounded-xl border bg-card overflow-hidden">
-      <div className="px-6 py-4 border-b">
-        <h2 className="font-semibold">Tactics in {region.name}</h2>
+    <div className="rounded-lg border border-border bg-card overflow-hidden">
+      <div className="px-6 py-4 border-b border-border">
+        <h2 className="text-base font-bold text-foreground">Tactics in {region.name}</h2>
       </div>
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b bg-muted/30">
-            <th className="px-6 py-2.5 text-left text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              Tactic
-            </th>
-            <th className="px-3 py-2.5 text-right text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              Total
-            </th>
-            <th className="px-3 py-2.5 text-right text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              Done
-            </th>
-            <th className="px-3 py-2.5 text-right text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              Pending
-            </th>
-            <th className="px-6 py-2.5 text-left text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              Progress
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y">
-          {region.tactics.map((t) => {
-            const p = calcPct(t.liveItems, t.totalItems);
-            const pending = t.totalItems - t.liveItems;
-            return (
-              <tr key={t.id} className="hover:bg-muted/20 transition-colors">
-                <td className="px-6 py-3 font-medium">{t.name}</td>
-                <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
-                  {t.totalItems}
-                </td>
-                <td className="px-3 py-3 text-right tabular-nums font-medium">
-                  {t.liveItems}
-                </td>
-                <td className="px-3 py-3 text-right tabular-nums font-medium text-muted-foreground">
-                  {pending}
-                </td>
-                <td className="px-6 py-3">
-                  <div className="flex items-center gap-2 min-w-[100px]">
-                    <ProgressBar value={p} className="flex-1" />
-                    <span className="text-xs tabular-nums w-9 text-right text-muted-foreground">
-                      {p}%
-                    </span>
-                  </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left">
+          <thead className="bg-secondary">
+            <tr>
+              <th className="px-6 py-3 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Tactic</th>
+              <th className="px-4 py-3 text-center text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Total</th>
+              <th className="px-4 py-3 text-center text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Done</th>
+              <th className="px-4 py-3 text-center text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Pending</th>
+              <th className="px-6 py-3 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Progress</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {region.tactics.map((t) => {
+              const p = calcPct(t.liveItems, t.totalItems);
+              const pending = t.totalItems - t.liveItems;
+              return (
+                <tr key={t.id} className="hover:bg-secondary/50 transition-colors">
+                  <td className="px-6 py-4 text-sm font-semibold text-foreground">{t.name}</td>
+                  <td className="px-4 py-4 text-center font-mono text-sm tabular-nums text-foreground">{t.totalItems}</td>
+                  <td className="px-4 py-4 text-center font-mono text-sm tabular-nums text-foreground">{t.liveItems}</td>
+                  <td className="px-4 py-4 text-center font-mono text-sm tabular-nums text-muted-foreground">{pending}</td>
+                  <td className="px-6 py-4 min-w-[140px]">
+                    <div className="flex items-center gap-3">
+                      <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
+                        <div className="h-full bg-primary transition-all" style={{ width: `${p}%` }} />
+                      </div>
+                      <span className="font-mono text-xs tabular-nums text-muted-foreground w-8 text-right">{p}%</span>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+            {region.tactics.length === 0 && (
+              <tr>
+                <td colSpan={5} className="px-6 py-10 text-center text-sm text-muted-foreground">
+                  No tactics configured.
                 </td>
               </tr>
-            );
-          })}
-          {region.tactics.length === 0 && (
-            <tr>
-              <td
-                colSpan={5}
-                className="px-6 py-8 text-center text-muted-foreground"
-              >
-                No tactics configured.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -206,12 +169,12 @@ function TacticSection({
   );
 
   return (
-    <div className="border-b last:border-b-0">
+    <div className="border-b border-border last:border-b-0">
       <button
         onClick={onToggle}
-        className="w-full flex items-center justify-between px-5 py-3.5 hover:bg-muted/40 transition-colors text-left"
+        className="w-full flex items-center justify-between px-6 py-4 hover:bg-secondary/50 transition-colors text-left"
       >
-        <span className="font-semibold text-sm">{tactic.name}</span>
+        <span className="text-sm font-semibold text-foreground">{tactic.name}</span>
         <div className="flex items-center gap-2">
           <span className="text-xs tabular-nums text-muted-foreground">
             {pendingCount > 0 ? `${pendingCount} pending` : "All done"}
@@ -225,21 +188,24 @@ function TacticSection({
       </button>
 
       {isOpen && (
-        <div className="px-5 pb-4">
+        <div className="bg-secondary/30 px-6 pb-4">
           {tactic.pendingGroups.length === 0 ? (
-            <p className="text-sm text-muted-foreground py-2">
-              No pending items.
-            </p>
+            <p className="text-sm text-muted-foreground py-3">No pending items.</p>
           ) : (
-            <div className="flex flex-col gap-3 pt-1">
+            <div className="flex flex-col divide-y divide-border/50">
               {tactic.pendingGroups.map((g) => (
-                <div key={g.nameplate_id}>
-                  <p className="text-sm font-medium text-foreground">
-                    {g.nameplate_name}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {g.language_codes.join(" • ")}
-                  </p>
+                <div key={g.nameplate_id} className="py-3">
+                  <p className="text-sm font-semibold text-foreground mb-1.5">{g.nameplate_name}</p>
+                  <div className="flex flex-wrap gap-1">
+                    {g.language_codes.map((code) => (
+                      <span
+                        key={code}
+                        className="inline-flex items-center rounded bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground"
+                      >
+                        {code}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               ))}
             </div>
@@ -270,9 +236,9 @@ function PendingPanel({ region }: { region: RegionSummary }) {
   }
 
   return (
-    <div className="rounded-xl border bg-card overflow-hidden">
-      <div className="px-6 py-4 border-b flex items-center justify-between">
-        <h2 className="font-semibold">
+    <div className="rounded-lg border border-border bg-card overflow-hidden">
+      <div className="px-6 py-4 border-b border-border flex items-center justify-between">
+        <h2 className="text-base font-bold text-foreground">
           {region.name} &bull; Pending Items
         </h2>
         {totalPending === 0 && (
@@ -280,11 +246,11 @@ function PendingPanel({ region }: { region: RegionSummary }) {
         )}
       </div>
       {totalPending === 0 ? (
-        <div className="px-6 py-10 text-center text-muted-foreground text-sm">
+        <div className="px-6 py-10 text-center text-sm text-muted-foreground">
           All items are completed for this region.
         </div>
       ) : (
-        <div className="divide-y">
+        <div className="divide-y divide-border">
           {region.tactics.map((t) => (
             <TacticSection
               key={t.id}
@@ -326,35 +292,20 @@ export function DashboardClient({
   const overallPct = calcPct(liveItems, totalItems);
 
   return (
-    <div className="min-h-screen bg-muted/20">
-      {/* ── Sticky header ─────────────────────────────────────────────────── */}
-      <header className="sticky top-0 z-10 border-b bg-background/80 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
-          <div className="flex items-center gap-6">
-            <span className="font-semibold">Dashboard</span>
-            <Link
-              href="/"
-              className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-            >
-              Campaigns
-            </Link>
-          </div>
-          <LogoutButton />
-        </div>
-      </header>
+    <div className="min-h-screen bg-background">
+      <main className="mx-auto max-w-[1440px] px-8 py-8 flex flex-col gap-10">
 
-      <main className="mx-auto max-w-7xl px-6 py-8 flex flex-col gap-8">
-        {/* ── Campaign type tabs ────────────────────────────────────────── */}
+        {/* ── Campaign type filter ───────────────────────────────────────── */}
         <div className="flex gap-2">
           {campaignTypes.map((type) => (
             <Link
               key={type}
               href={{ pathname: "/dashboard", query: { type } }}
               className={cn(
-                "rounded-lg px-4 py-1.5 text-sm font-medium transition-colors",
+                "rounded px-4 py-1.5 text-sm font-semibold transition-colors",
                 type === selectedType
-                  ? "bg-foreground text-background"
-                  : "text-muted-foreground hover:bg-muted"
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
             >
               {type}
@@ -363,32 +314,57 @@ export function DashboardClient({
         </div>
 
         {!campaign ? (
-          <div className="rounded-xl border bg-card p-10 text-center text-muted-foreground">
+          <div className="rounded-lg border border-border bg-card p-10 text-center text-sm text-muted-foreground">
             No campaign found for type <strong>{selectedType}</strong>.
           </div>
         ) : (
           <>
             {/* ── Overview card ──────────────────────────────────────────── */}
-            <div className="rounded-xl border bg-card p-6 flex flex-col gap-4">
-              <div>
-                <h2 className="font-semibold text-lg">{campaign.name}</h2>
-                <p className="text-sm text-muted-foreground">{selectedType} campaign</p>
+            <section className="rounded-lg border border-border bg-card p-10">
+              <div className="grid grid-cols-12 gap-6 items-end">
+                <div className="col-span-12 lg:col-span-6 flex flex-col gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+                    {selectedType} Overview
+                  </span>
+                  <h3 className="text-xl font-bold text-primary">{campaign.name}</h3>
+                  <p className="text-sm text-muted-foreground">Overall progress across all regions and tactics</p>
+                </div>
+                <div className="col-span-12 lg:col-span-6 grid grid-cols-4 gap-4 text-right">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground block mb-1">Total Items</span>
+                    <span className="text-4xl font-bold tabular-nums text-foreground leading-none">{totalItems}</span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground block mb-1">Done Items</span>
+                    <span className="text-4xl font-bold tabular-nums text-foreground leading-none">{liveItems}</span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground block mb-1">Pending Items</span>
+                    <span className="text-4xl font-bold tabular-nums text-foreground leading-none">{pendingItems}</span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground block mb-1">Progress</span>
+                    <span className="text-4xl font-bold tabular-nums text-foreground leading-none">{overallPct}%</span>
+                  </div>
+                </div>
               </div>
-              <div className="flex flex-wrap gap-6">
-                <StatCard label="Total" value={totalItems} />
-                <StatCard label="Live" value={liveItems} />
-                <StatCard label="Pending" value={pendingItems} />
-                <StatCard label="Progress" value={`${overallPct}%`} />
+              <div className="mt-10 w-full h-2 rounded-full bg-muted overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-primary transition-all duration-700"
+                  style={{ width: `${overallPct}%` }}
+                />
               </div>
-              <ProgressBar value={overallPct} />
-            </div>
+              <div className="flex justify-end mt-1.5">
+                <span className="font-mono text-xs tabular-nums text-muted-foreground">{overallPct}%</span>
+              </div>
+            </section>
 
             {/* ── Region selector ────────────────────────────────────────── */}
-            <div className="flex flex-col gap-3">
-              <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground block mb-4">
                 Select Region
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              </span>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 {regions.map((r) => (
                   <RegionCard
                     key={r.name}
@@ -405,11 +381,15 @@ export function DashboardClient({
               </div>
             </div>
 
-            {/* ── Bottom two-column section ───────────────────────────────── */}
+            {/* ── Tactics table + Pending panel ──────────────────────────── */}
             {currentRegion && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-                <TacticTable region={currentRegion} />
-                <PendingPanel key={currentRegion.name} region={currentRegion} />
+              <div className="grid grid-cols-12 gap-6 items-start">
+                <div className="col-span-12 lg:col-span-8">
+                  <TacticTable region={currentRegion} />
+                </div>
+                <div className="col-span-12 lg:col-span-4">
+                  <PendingPanel key={currentRegion.name} region={currentRegion} />
+                </div>
               </div>
             )}
           </>

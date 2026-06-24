@@ -50,10 +50,12 @@ export type StructureData = {
 // Internal types
 // ---------------------------------------------------------------------------
 
+type ItemStatus = "pending" | "approval_pending" | "live";
+
 type TrackerGroupLanguage = {
   code: string;
   itemId: string;
-  currentStatus: "pending" | "live";
+  currentStatus: ItemStatus;
 };
 
 type TrackerGroup = {
@@ -65,7 +67,7 @@ type TrackerGroup = {
 type FlatItem = TrackerGroupLanguage & {
   nameplate_id: string;
   nameplate_name: string;
-  status: "pending" | "live";
+  status: ItemStatus;
 };
 
 type ActiveDrag =
@@ -140,7 +142,7 @@ function groupByNameplate(items: FlatItem[]): TrackerGroup[] {
 // Sub-components (DnD)
 // ---------------------------------------------------------------------------
 
-function DraggableChip({ itemId, code, currentStatus }: TrackerGroupLanguage) {
+function DraggableChip({ itemId, code, currentStatus, compact }: TrackerGroupLanguage & { compact: boolean }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: itemId,
     data: { type: "chip", currentStatus },
@@ -155,7 +157,12 @@ function DraggableChip({ itemId, code, currentStatus }: TrackerGroupLanguage) {
         isDragging && "opacity-30"
       )}
     >
-      <LanguageChip code={code} />
+      <span className={cn(
+        "inline-flex items-center rounded bg-muted font-bold text-muted-foreground",
+        compact ? "px-3 py-1.5 text-[11px]" : "px-4 py-2 text-xs"
+      )}>
+        {code}
+      </span>
     </span>
   );
 }
@@ -167,22 +174,24 @@ function DraggableChip({ itemId, code, currentStatus }: TrackerGroupLanguage) {
 function DraggableNameplateCard({
   group,
   columnStatus,
+  compact,
 }: {
   group: TrackerGroup;
-  columnStatus: "pending" | "live";
+  columnStatus: ItemStatus;
+  compact: boolean;
 }) {
   const displayName = stripAudience(group.nameplate_name);
   const itemIds = group.languages.map((l) => l.itemId);
 
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `card:${group.nameplate_id}:${columnStatus}`,
-    data: { type: "card", itemIds, currentStatus: columnStatus, nameplateName: displayName },
+    data: { type: "card", itemIds, currentStatus: columnStatus as ItemStatus, nameplateName: displayName },
   });
 
   return (
     <div
       className={cn(
-        "rounded-lg border bg-card flex flex-col",
+        "rounded-lg border border-border bg-card flex flex-col transition-all duration-200 hover:border-primary hover:shadow-[0_4px_12px_rgba(0,0,0,0.05)]",
         isDragging && "opacity-30"
       )}
     >
@@ -193,14 +202,14 @@ function DraggableNameplateCard({
         {...attributes}
         className="cursor-grab active:cursor-grabbing select-none px-4 pt-4 pb-2 flex items-center justify-between"
       >
-        <p className="text-sm font-semibold">{displayName}</p>
-        <span className="text-xs tabular-nums text-muted-foreground">{itemIds.length}</span>
+        <p className="text-sm font-bold text-foreground">{displayName}</p>
+        <span className="font-mono text-xs tabular-nums text-muted-foreground">{itemIds.length}</span>
       </div>
       {/* Individual chips */}
       {group.languages.length > 0 ? (
         <div className="px-4 pb-4 flex flex-wrap gap-1.5">
           {group.languages.map((lang) => (
-            <DraggableChip key={lang.itemId} {...lang} />
+            <DraggableChip key={lang.itemId} {...lang} compact={compact} />
           ))}
         </div>
       ) : (
@@ -215,11 +224,13 @@ function DroppableColumn({
   label,
   groups,
   emptyMessage,
+  compact,
 }: {
-  id: "pending" | "live";
+  id: ItemStatus;
   label: string;
   groups: TrackerGroup[];
   emptyMessage: string;
+  compact: boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id });
   const count = groups.reduce((sum, g) => sum + g.languages.length, 0);
@@ -227,16 +238,16 @@ function DroppableColumn({
     <div
       ref={setNodeRef}
       className={cn(
-        "flex flex-col gap-3 rounded-xl p-3 transition-colors",
+        "flex flex-col gap-3 rounded-lg p-3 transition-colors",
         isOver && "bg-muted/60 ring-2 ring-primary ring-offset-2"
       )}
     >
-      <div className="flex items-center justify-between border-b pb-2">
-        <h2 className="font-semibold">{label}</h2>
-        <span className="text-sm text-muted-foreground">{count} items</span>
+      <div className="flex items-center gap-3 border-b border-border pb-3">
+        <h2 className="text-base font-bold text-foreground">{label}</h2>
+        <span className="px-2 py-0.5 rounded bg-muted text-[11px] font-bold text-muted-foreground">{count} items</span>
       </div>
       {groups.length === 0 ? (
-        <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+        <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
           {emptyMessage}
         </div>
       ) : (
@@ -244,7 +255,7 @@ function DroppableColumn({
           {groupByAudience(groups).map(({ audience, items }) => (
             <div key={audience ?? "__none__"} className="flex flex-col gap-2">
               {audience && (
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground px-1">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground px-1">
                   {audience}
                 </p>
               )}
@@ -253,6 +264,7 @@ function DroppableColumn({
                   key={g.nameplate_id}
                   group={g}
                   columnStatus={id}
+                  compact={compact}
                 />
               ))}
             </div>
@@ -267,15 +279,23 @@ function DroppableColumn({
 // Sub-components (read-only)
 // ---------------------------------------------------------------------------
 
-function ReadOnlyNameplateCard({ group }: { group: TrackerGroup }) {
+function ReadOnlyNameplateCard({ group, compact }: { group: TrackerGroup; compact: boolean }) {
   const displayName = stripAudience(group.nameplate_name);
   return (
-    <div className="rounded-lg border bg-card p-4 flex flex-col gap-2">
-      <p className="text-sm font-semibold">{displayName}</p>
+    <div className="rounded-lg border border-border bg-card p-4 flex flex-col gap-2 hover:border-primary transition-colors">
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-bold text-foreground">{displayName}</p>
+        <span className="font-mono text-xs tabular-nums text-muted-foreground">{group.languages.length}</span>
+      </div>
       {group.languages.length > 0 ? (
         <div className="flex flex-wrap gap-1.5">
           {group.languages.map((lang) => (
-            <LanguageChip key={lang.itemId} code={lang.code} />
+            <span key={lang.itemId} className={cn(
+              "inline-flex items-center rounded bg-muted font-bold text-muted-foreground",
+              compact ? "px-3 py-1.5 text-[11px]" : "px-4 py-2 text-xs"
+            )}>
+              {lang.code}
+            </span>
           ))}
         </div>
       ) : (
@@ -289,20 +309,22 @@ function ReadOnlyColumn({
   label,
   groups,
   emptyMessage,
+  compact,
 }: {
   label: string;
   groups: TrackerGroup[];
   emptyMessage: string;
+  compact: boolean;
 }) {
   const count = groups.reduce((sum, g) => sum + g.languages.length, 0);
   return (
-    <div className="flex flex-col gap-3 rounded-xl p-3">
-      <div className="flex items-center justify-between border-b pb-2">
-        <h2 className="font-semibold">{label}</h2>
-        <span className="text-sm text-muted-foreground">{count} items</span>
+    <div className="flex flex-col gap-3 rounded-lg p-3">
+      <div className="flex items-center gap-3 border-b border-border pb-3">
+        <h2 className="text-base font-bold text-foreground">{label}</h2>
+        <span className="px-2 py-0.5 rounded bg-muted text-[11px] font-bold text-muted-foreground">{count} items</span>
       </div>
       {groups.length === 0 ? (
-        <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+        <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
           {emptyMessage}
         </div>
       ) : (
@@ -310,12 +332,12 @@ function ReadOnlyColumn({
           {groupByAudience(groups).map(({ audience, items }) => (
             <div key={audience ?? "__none__"} className="flex flex-col gap-2">
               {audience && (
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground px-1">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground px-1">
                   {audience}
                 </p>
               )}
               {items.map((g) => (
-                <ReadOnlyNameplateCard key={g.nameplate_id} group={g} />
+                <ReadOnlyNameplateCard key={g.nameplate_id} group={g} compact={compact} />
               ))}
             </div>
           ))}
@@ -500,7 +522,7 @@ export function TrackerWorkspace({
   // ── Batch-update state ────────────────────────────────────────────────────
 
   const [statusOverrides, setStatusOverrides] = useState<
-    Map<string, "pending" | "live">
+    Map<string, ItemStatus>
   >(new Map());
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -522,11 +544,15 @@ export function TrackerWorkspace({
     [tacticsForRegion, selectedTacticId]
   );
 
+  // ── Social tactic detection ───────────────────────────────────────────────
+
+  const isSocial = currentStructure?.tacticName === "Social";
+
   // Server-state map for the current view (used to detect override reversion).
   const originalStatus = useMemo(() => {
-    const map = new Map<string, "pending" | "live">();
+    const map = new Map<string, ItemStatus>();
     for (const item of filteredItems) {
-      map.set(item.id, item.status as "pending" | "live");
+      map.set(item.id, item.status as ItemStatus);
     }
     return map;
   }, [filteredItems]);
@@ -537,17 +563,21 @@ export function TrackerWorkspace({
       filteredItems.map((item) => ({
         itemId: item.id,
         code: languageCodes[item.language_id] ?? item.language_id,
-        currentStatus: item.status as "pending" | "live",
+        currentStatus: item.status as ItemStatus,
         nameplate_id: item.nameplate_id,
         nameplate_name: nameplateNames[item.nameplate_id] ?? item.nameplate_id,
         status:
-          statusOverrides.get(item.id) ?? (item.status as "pending" | "live"),
+          statusOverrides.get(item.id) ?? (item.status as ItemStatus),
       })),
     [filteredItems, statusOverrides, nameplateNames, languageCodes]
   );
 
   const displayPendingGroups = useMemo(
     () => groupByNameplate(allFlatItems.filter((i) => i.status === "pending")),
+    [allFlatItems]
+  );
+  const displayApprovalGroups = useMemo(
+    () => groupByNameplate(allFlatItems.filter((i) => i.status === "approval_pending")),
     [allFlatItems]
   );
   const displayLiveGroups = useMemo(
@@ -605,14 +635,14 @@ export function TrackerWorkspace({
       const { active, over } = event;
       setActiveDrag(null);
       if (!over) return;
-      const targetStatus = over.id as "pending" | "live";
+      const targetStatus = over.id as ItemStatus;
       const data = active.data.current;
 
       if (data?.type === "card") {
         const { itemIds, currentStatus } = data as {
           type: "card";
           itemIds: string[];
-          currentStatus: "pending" | "live";
+          currentStatus: ItemStatus;
         };
         if (currentStatus === targetStatus) return;
         setStatusOverrides((prev) => {
@@ -628,7 +658,7 @@ export function TrackerWorkspace({
         });
       } else {
         const itemId = active.id as string;
-        const currentStatus = data?.currentStatus as "pending" | "live" | undefined;
+        const currentStatus = data?.currentStatus as ItemStatus | undefined;
         if (currentStatus === targetStatus) return;
         setStatusOverrides((prev) => {
           const next = new Map(prev);
@@ -729,15 +759,11 @@ export function TrackerWorkspace({
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-6 flex flex-col gap-5">
-
-      {/* ── Top bar ──────────────────────────────────────────────────────── */}
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex flex-col gap-0.5">
-          <h1 className="text-2xl font-semibold">{campaignName}</h1>
-          <span className="text-xs capitalize text-muted-foreground">{campaignStatus}</span>
-        </div>
-        <div className="flex items-center gap-2 shrink-0 pt-1">
+    <div className="min-h-screen bg-background">
+      {/* ── Sticky top bar ───────────────────────────────────────────────── */}
+      <header className="sticky top-0 z-10 h-16 border-b border-border bg-card/80 backdrop-blur-md flex items-center justify-between px-8">
+        <h2 className="text-lg font-bold text-foreground">Tracker</h2>
+        <div className="flex items-center gap-3">
           {userRole === "admin" && (
             <CampaignStatusSelector
               campaignId={campaignId}
@@ -748,6 +774,7 @@ export function TrackerWorkspace({
             variant="outline"
             size="sm"
             onClick={() => setHistoryOpen(true)}
+            className="border-border text-muted-foreground hover:text-foreground"
           >
             History
           </Button>
@@ -756,122 +783,76 @@ export function TrackerWorkspace({
               size="sm"
               onClick={() => { void executeSave(); }}
               disabled={isSaving}
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
               {isSaving ? "Saving\u2026" : `Update (${statusOverrides.size})`}
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={handleHomeClick}>
-            ← Home
-          </Button>
         </div>
-      </div>
+      </header>
 
-      {/* ── Campaign-wide progress ────────────────────────────────────── */}
-      <div className="rounded-xl border bg-card p-4 flex flex-col gap-3">
-        <div className="flex items-center gap-3">
-          <div className="relative h-2 flex-1 overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-primary transition-all"
-              style={{ width: `${campaignProgress}%` }}
-            />
-          </div>
-          <span className="text-sm font-semibold tabular-nums shrink-0">
-            {campaignProgress}%
-          </span>
-        </div>
-        <div className="flex gap-5 text-sm">
-          <span>
-            <strong className="tabular-nums">{campaignTotal}</strong>{" "}
-            <span className="text-muted-foreground">total</span>
-          </span>
-          <span>
-            <strong className="tabular-nums">{campaignLive}</strong>{" "}
-            <span className="text-muted-foreground">live</span>
-          </span>
-          <span>
-            <strong className="tabular-nums">{campaignPending}</strong>{" "}
-            <span className="text-muted-foreground">pending</span>
-          </span>
-        </div>
-      </div>
+      <div className="mx-auto max-w-[1600px] px-8 py-8 flex flex-col gap-8">
 
-      {/* ── Region selector ────────────────────────────────────────────── */}
+      {/* ── Filters: Region + Tactic ─────────────────────────────────────── */}
       {regions.length > 0 && (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Region
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {regions.map((region) => (
-                <button
-                  key={region}
-                  onClick={() => trySetRegion(region)}
-                  className={cn(
-                    "rounded-lg border px-4 py-1.5 text-sm font-medium transition-colors",
-                    selectedRegion === region
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-background hover:bg-muted border-border"
-                  )}
-                >
-                  {region}
-                </button>
-              ))}
+        <div className="flex flex-wrap items-start justify-between gap-6">
+          <div className="flex items-start gap-12">
+            <div className="flex flex-col gap-3">
+              <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Region</span>
+              <div className="flex flex-wrap gap-2">
+                {regions.map((region) => (
+                  <button
+                    key={region}
+                    onClick={() => trySetRegion(region)}
+                    className={cn(
+                      "rounded px-4 py-1.5 text-sm font-semibold transition-all",
+                      selectedRegion === region
+                        ? "bg-primary text-primary-foreground"
+                        : "border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+                    )}
+                  >
+                    {region}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-
-          {/* ── Tactic selector ─────────────────────────────────────────── */}
-          <div className="flex flex-col gap-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Tactic
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {tacticsForRegion.map((s) => (
-                <button
-                  key={s.tacticId}
-                  onClick={() => trySetTacticId(s.tacticId)}
-                  className={cn(
-                    "rounded-lg border px-4 py-1.5 text-sm font-medium transition-colors",
-                    selectedTacticId === s.tacticId
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-background hover:bg-muted border-border"
-                  )}
-                >
-                  {s.tacticName}
-                </button>
-              ))}
+            <div className="flex flex-col gap-3">
+              <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Tactic</span>
+              <div className="flex flex-wrap gap-2">
+                {tacticsForRegion.map((s) => (
+                  <button
+                    key={s.tacticId}
+                    onClick={() => trySetTacticId(s.tacticId)}
+                    className={cn(
+                      "rounded px-4 py-1.5 text-sm font-semibold transition-all",
+                      selectedTacticId === s.tacticId
+                        ? "bg-primary text-primary-foreground"
+                        : "border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+                    )}
+                  >
+                    {s.tacticName}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* ── Per-tactic progress bar ──────────────────────────────────────── */}
-      <div className="flex items-center gap-3">
-        <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-          <div
-            className="h-full rounded-full bg-primary/70 transition-all"
-            style={{ width: `${progress}%` }}
-          />
-        </div>
-        <span className="text-xs tabular-nums text-muted-foreground shrink-0">
-          {liveCount} / {totalItems} live — selected tactic
-        </span>
-      </div>
-
       {/* ── Banners ──────────────────────────────────────────────────────── */}
       {isReadOnly && (
-        <div className="rounded-lg border bg-muted px-4 py-2">
+        <div className="rounded-lg border border-border bg-muted px-4 py-2.5">
           <p className="text-sm text-muted-foreground">
             This campaign is{" "}
-            <span className="font-medium capitalize">{campaignStatus}</span>.
+            <span className="font-semibold capitalize">{campaignStatus}</span>.
             The tracker is read-only.
           </p>
         </div>
       )}
 
       {!isReadOnly && isDirty && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 dark:border-amber-800 dark:bg-amber-950/30">
-          <p className="text-sm text-amber-700 dark:text-amber-400">
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5">
+          <p className="text-sm text-amber-700">
             {statusOverrides.size} unsaved change
             {statusOverrides.size !== 1 ? "s" : ""} — click{" "}
             <strong>Update</strong> to save.
@@ -900,43 +881,64 @@ export function TrackerWorkspace({
       {/* ── Tracker columns ──────────────────────────────────────────────── */}
       {currentStructure && filteredItems.length > 0 &&
         (isReadOnly ? (
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          <div className={cn("grid gap-8", isSocial ? "grid-cols-3" : "grid-cols-2")}>
             <ReadOnlyColumn
               label="Pending"
               groups={displayPendingGroups}
               emptyMessage="No pending items."
+              compact={isSocial}
             />
+            {isSocial && (
+              <ReadOnlyColumn
+                label="Approval Pending"
+                groups={displayApprovalGroups}
+                emptyMessage="No approval pending items."
+                compact={isSocial}
+              />
+            )}
             <ReadOnlyColumn
               label="Live"
               groups={displayLiveGroups}
               emptyMessage="Nothing live yet."
+              compact={isSocial}
             />
           </div>
         ) : (
           <DndContext id="tracker-workspace-dnd" onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+            <div className={cn("grid gap-8", isSocial ? "grid-cols-3" : "grid-cols-2")}>
               <DroppableColumn
                 id="pending"
                 label="Pending"
                 groups={displayPendingGroups}
                 emptyMessage="All items are live."
+                compact={isSocial}
               />
+              {isSocial && (
+                <DroppableColumn
+                  id="approval_pending"
+                  label="Approval Pending"
+                  groups={displayApprovalGroups}
+                  emptyMessage="No approval pending items."
+                  compact={isSocial}
+                />
+              )}
               <DroppableColumn
                 id="live"
                 label="Live"
                 groups={displayLiveGroups}
                 emptyMessage="Nothing live yet."
+                compact={isSocial}
               />
             </div>
             <DragOverlay dropAnimation={null}>
               {activeDrag?.type === "card" ? (
-                <div className="rounded-lg border bg-card px-4 py-3 shadow-lg cursor-grabbing opacity-90">
-                  <p className="text-sm font-semibold">{activeDrag.name}</p>
-                  <p className="text-xs text-muted-foreground">{activeDrag.count} items</p>
+                <div className="rounded-lg border border-border bg-card px-4 py-3 shadow-lg cursor-grabbing opacity-90">
+                  <p className="text-sm font-bold text-foreground">{activeDrag.name}</p>
+                  <p className="font-mono text-xs text-muted-foreground">{activeDrag.count} items</p>
                 </div>
               ) : activeDrag?.type === "chip" ? (
-                <span className="cursor-grabbing">
-                  <LanguageChip code={activeDrag.code} />
+                <span className="inline-flex items-center rounded bg-muted px-3.5 py-1.5 text-xs font-bold text-muted-foreground cursor-grabbing">
+                  {activeDrag.code}
                 </span>
               ) : null}
             </DragOverlay>
@@ -965,6 +967,7 @@ export function TrackerWorkspace({
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
       />
+      </div>
     </div>
   );
 }

@@ -74,7 +74,7 @@ export type Nameplate = {
 };
 
 /** Execution status of a tracker item. Stored as text for future extensibility. */
-export type TrackerItemStatus = "pending" | "live";
+export type TrackerItemStatus = "pending" | "approval_pending" | "live";
 
 /**
  * Campaign + Tactic + Region (text) row.

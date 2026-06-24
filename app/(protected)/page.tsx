@@ -1,7 +1,4 @@
-import Link from "next/link";
-
 import { createClient } from "@/lib/supabase/server";
-import { LogoutButton } from "@/components/logout-button";
 import { CampaignList } from "@/components/campaign-list";
 import { CreateCampaignModal } from "@/components/create-campaign-modal";
 import { LanguageList } from "@/components/language-list";
@@ -75,16 +72,7 @@ export default async function HomePage() {
   return (
     <main className="mx-auto flex min-h-screen max-w-3xl flex-col gap-8 p-8">
       <header className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Campaign Operations Tracker</h1>
-        <div className="flex items-center gap-4">
-          <Link
-            href="/dashboard"
-            className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-          >
-            Dashboard
-          </Link>
-          <LogoutButton />
-        </div>
+        <h1 className="text-2xl font-semibold">Campaigns</h1>
       </header>
 
       <section className="flex flex-col gap-1 text-sm">

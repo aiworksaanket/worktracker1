@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
-import { Sidebar } from "@/components/sidebar";
+import { TopNav } from "@/components/top-nav";
 import type { Profile } from "@/types/database";
 
 /**
@@ -48,8 +48,8 @@ export default async function ProtectedLayout({
   }
 
   return (
-    <div className="flex h-screen overflow-hidden">
-      <Sidebar profile={profile} trackerCampaignId={latestCampaign?.id ?? null} />
+    <div className="flex h-screen flex-col overflow-hidden">
+      <TopNav profile={profile} trackerCampaignId={latestCampaign?.id ?? null} />
       <div className="flex-1 overflow-auto">{children}</div>
     </div>
   );

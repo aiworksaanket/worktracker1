@@ -410,3 +410,25 @@ create trigger log_tracker_status_change_trigger
   after update on public.campaign_tracker_items
   for each row
   execute procedure public.log_tracker_status_change();
+
+-- ===========================================================================
+-- Social Workflow — approval_pending status (no schema change required)
+--
+-- campaign_tracker_items.status is plain TEXT with no CHECK constraint, so
+-- the value 'approval_pending' is already accepted by the database without
+-- any migration. The history trigger logs every transition automatically:
+--   pending → approval_pending → live   (Social tactics)
+--   pending → live                      (all other tactics)
+--
+-- Supported status values:
+--   pending           initial state for all items
+--   approval_pending  intermediate state for Social tactic items only
+--   live              final completed state
+--
+-- Progress formula: live / total  (approval_pending is NOT counted as done)
+--
+-- If a CHECK constraint is desired in the future, run:
+--   alter table public.campaign_tracker_items
+--     add constraint campaign_tracker_items_status_check
+--     check (status in ('pending', 'approval_pending', 'live'));
+-- ===========================================================================

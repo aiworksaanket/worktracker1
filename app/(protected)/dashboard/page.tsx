@@ -128,7 +128,7 @@ export default async function DashboardPage({
             { name: string; codes: string[] }
           >();
           for (const item of items) {
-            if (item.status !== "pending") continue;
+            if (item.status === "live") continue;
             if (!pendingByNp.has(item.nameplate_id)) {
               pendingByNp.set(item.nameplate_id, {
                 name: npMap.get(item.nameplate_id) ?? item.nameplate_id,
