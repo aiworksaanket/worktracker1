@@ -53,7 +53,13 @@ export function CampaignCard({
           <span className="text-foreground font-medium">{structureCount}</span>
         </span>
       </CardContent>
-      <CardFooter className="flex gap-2">
+      <CardFooter className="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          nativeButton={false}
+          render={<Link href={`/campaigns/${campaign.id}/builder`}>Builder V2</Link>}
+        />
         <Button
           variant="outline"
           size="sm"

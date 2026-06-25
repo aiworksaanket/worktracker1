@@ -412,6 +412,20 @@ create trigger log_tracker_status_change_trigger
   execute procedure public.log_tracker_status_change();
 
 -- ===========================================================================
+-- Structure Builder V2 — Schema Additions
+--
+-- Run these statements manually in the Supabase SQL Editor to enable the
+-- V2 builder. They are additive and safe to run on a live database.
+-- ===========================================================================
+
+-- Add category and audience columns to nameplates.
+-- Both are nullable so existing rows remain valid.
+
+alter table public.nameplates
+  add column if not exists category text,
+  add column if not exists audience text;
+
+-- ===========================================================================
 -- Social Workflow — approval_pending status (no schema change required)
 --
 -- campaign_tracker_items.status is plain TEXT with no CHECK constraint, so

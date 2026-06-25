@@ -69,6 +69,10 @@ export type Language = {
 export type Nameplate = {
   id: string;
   name: string;
+  /** Tactic category: Display | Demand Gen | Social | YouTube | null */
+  category: string | null;
+  /** Optional audience segment, e.g. FamilyBuilders. Stored separately; legacy rows encode it in name as "[FamilyBuilders]". */
+  audience: string | null;
   active: boolean;
   created_at: string;
 };
@@ -236,12 +240,16 @@ export type Database = {
         Insert: {
           id?: string;
           name: string;
+          category?: string | null;
+          audience?: string | null;
           active?: boolean;
           created_at?: string;
         };
         Update: {
           id?: string;
           name?: string;
+          category?: string | null;
+          audience?: string | null;
           active?: boolean;
           created_at?: string;
         };
