@@ -586,6 +586,7 @@ function QuickCreateNameplate({
 function BuilderWorkspace({
   campaignType,
   selectedRegion,
+  regions,
   tactics,
   selectedTacticId,
   onSelectTactic,
@@ -598,6 +599,7 @@ function BuilderWorkspace({
 }: {
   campaignType: string;
   selectedRegion: string | null;
+  regions: RegionNode[];
   tactics: Tactic[];
   selectedTacticId: string | null;
   onSelectTactic: (tacticId: string) => void;
@@ -644,21 +646,35 @@ function BuilderWorkspace({
   return (
     <div className="flex-1 overflow-y-auto flex flex-col gap-6 p-6">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span className="font-semibold text-foreground">{campaignType}</span>
-        <span>›</span>
-        <span className="font-semibold text-foreground">{selectedRegion}</span>
-        {selectedTacticId && (
-          <>
+      {(() => {
+        const parentLabel = regions.find((r) => r.region === selectedRegion)?.parent ?? null;
+        return (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span className="font-semibold text-foreground">{campaignType}</span>
+            {parentLabel && (
+              <>
+                <span>›</span>
+                <span className="font-semibold text-foreground">{parentLabel}</span>
+              </>
+            )}
             <span>›</span>
-            <span className="font-semibold text-foreground">
-              {selectedTacticName}
-            </span>
-          </>
-        )}
-      </div>
+            <span className="font-semibold text-foreground">{selectedRegion}</span>
+            {selectedTacticId && (
+              <>
+                <span>›</span>
+                <span className="font-semibold text-foreground">{selectedTacticName}</span>
+              </>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Tactic tabs */}
+      {orderedTactics.length === 0 ? (
+        <div className="rounded-lg border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
+          No tactics found. Add tactics to the database to enable configuration.
+        </div>
+      ) : null}
       <div className="flex flex-wrap gap-1.5">
         {orderedTactics.map((t) => {
           const cfg = configs.get(nodeKey(selectedRegion, t.id));
@@ -973,7 +989,10 @@ export function StructureBuilderV2(props: Props) {
 
   function handleSelectRegion(region: string) {
     setSelectedRegion(region);
-    // Keep currently selected tactic when switching regions.
+    // Auto-select first tactic so the workspace shows immediately on region click.
+    if (!selectedTacticId && tactics.length > 0) {
+      setSelectedTacticId(tactics[0].id);
+    }
   }
 
   // ── Generate ───────────────────────────────────────────────────────────────
@@ -1087,23 +1106,38 @@ export function StructureBuilderV2(props: Props) {
   const currentTacticName =
     tactics.find((t) => t.id === selectedTacticId)?.name ?? "";
 
-  if (!template) {
+  const hasRegions = regions.length > 0;
+
+  if (!hasRegions) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center gap-4 p-12">
-        <p className="text-muted-foreground text-sm">
-          No template found for campaign type:{" "}
-          <strong>{campaign.campaign_type}</strong>. Use the classic Structure
-          Builder instead.
+        <p className="text-muted-foreground text-sm text-center max-w-sm">
+          No template regions found for campaign type{" "}
+          <strong>{campaign.campaign_type}</strong>.
         </p>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            router.push(`/campaigns/${campaign.id}/structure`)
-          }
-        >
-          Open Classic Builder
-        </Button>
+        <p className="text-xs text-muted-foreground text-center max-w-sm">
+          Go to{" "}
+          <strong>Campaign Types</strong> and configure the template for this
+          type, then return here.
+        </p>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => router.push("/campaign-types")}
+          >
+            Manage Campaign Types
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              router.push(`/campaigns/${campaign.id}/structure`)
+            }
+          >
+            Classic Builder
+          </Button>
+        </div>
       </div>
     );
   }
@@ -1154,6 +1188,7 @@ export function StructureBuilderV2(props: Props) {
         <BuilderWorkspace
           campaignType={campaign.campaign_type}
           selectedRegion={selectedRegion}
+          regions={regions}
           tactics={tactics}
           selectedTacticId={selectedTacticId}
           onSelectTactic={setSelectedTacticId}

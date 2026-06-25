@@ -525,6 +525,15 @@ export function CampaignTypeBuilder({
                 <span className="font-semibold text-foreground">{selectedRegion.region_name}</span>
               </div>
 
+              {/* Info callout */}
+              <div className="rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
+                <strong className="text-foreground">Template Editor</strong> — set the default languages for this region.
+                {" "}These become the starting point when a campaign of type{" "}
+                <strong className="text-foreground">{campaignType.name}</strong> is created.
+                {" "}To configure tactics and nameplates for a specific campaign, open that campaign and click{" "}
+                <strong className="text-foreground">Builder V2</strong>.
+              </div>
+
               {/* Language DnD */}
               <div className="flex flex-col gap-2">
                 <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">

@@ -32,15 +32,24 @@ export default async function ProtectedLayout({
 
   // Ensure a profile row exists; a logged-in user without a profile is a
   // misconfiguration (profiles are created manually alongside the auth user).
-  const [{ data: profile }, { data: latestCampaign }] = await Promise.all([
-    supabase.from("profiles").select("*").eq("id", user.id).single<Profile>(),
-    supabase
-      .from("campaigns")
-      .select("id")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-  ]);
+  // Prefer the latest campaign that has generated tracker items so that
+  // creating an empty campaign never hijacks the Tracker nav link.
+  const [{ data: profile }, { data: latestItemRow }, { data: latestCampaign }] =
+    await Promise.all([
+      supabase.from("profiles").select("*").eq("id", user.id).single<Profile>(),
+      supabase
+        .from("campaign_tracker_items")
+        .select("campaign_id")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("campaigns")
+        .select("id")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
 
   if (!profile) {
     // No profile -> treat as unauthorized for the app shell.
@@ -49,7 +58,10 @@ export default async function ProtectedLayout({
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
-      <TopNav profile={profile} trackerCampaignId={latestCampaign?.id ?? null} />
+      <TopNav
+        profile={profile}
+        trackerCampaignId={latestItemRow?.campaign_id ?? latestCampaign?.id ?? null}
+      />
       <div className="flex-1 overflow-auto">{children}</div>
     </div>
   );
