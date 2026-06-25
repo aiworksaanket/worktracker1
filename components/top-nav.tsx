@@ -23,6 +23,9 @@ export function TopNav({ trackerCampaignId, profile }: Props) {
       match: /^\/campaigns\//,
     },
     { label: "Campaigns", href: "/", match: /^\/$/ },
+    ...(profile?.role === "admin"
+      ? [{ label: "Campaign Types", href: "/campaign-types", match: /^\/campaign-types/ }]
+      : []),
   ];
 
   const initials =

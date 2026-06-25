@@ -12,7 +12,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { CampaignForm } from "@/components/campaign-form";
-import type { Campaign } from "@/types/database";
+import type { Campaign, CampaignType } from "@/types/database";
 
 /**
  * "Create Campaign" trigger + modal.
@@ -22,7 +22,13 @@ import type { Campaign } from "@/types/database";
  * handles the empty-state messaging. Closing on success is driven by the
  * form's `onSuccess` callback.
  */
-export function CreateCampaignModal({ campaigns }: { campaigns: Campaign[] }) {
+export function CreateCampaignModal({
+  campaigns,
+  campaignTypes,
+}: {
+  campaigns: Campaign[];
+  campaignTypes: CampaignType[];
+}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -34,11 +40,12 @@ export function CreateCampaignModal({ campaigns }: { campaigns: Campaign[] }) {
         <DialogHeader>
           <DialogTitle>Create Campaign</DialogTitle>
           <DialogDescription>
-            Create a new campaign by copying an existing one.
+            Create a new campaign. Select a campaign type to load its default template.
           </DialogDescription>
         </DialogHeader>
         <CampaignForm
           campaigns={campaigns}
+          campaignTypes={campaignTypes}
           onSuccess={() => setOpen(false)}
         />
       </DialogContent>

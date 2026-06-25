@@ -49,6 +49,13 @@ type ExistingStructure = {
   nameplateIds: string[];
 };
 
+/** DB-backed template region (overrides in-code template when provided). */
+type DbTemplateRegion = {
+  region: string;
+  parent: string | null;
+  defaultLangIds: string[];
+};
+
 type Props = {
   campaign: Campaign;
   tactics: Tactic[];
@@ -56,6 +63,8 @@ type Props = {
   allNameplates: Nameplate[];
   userRole: "admin" | "team";
   existingStructures: ExistingStructure[];
+  /** When provided, uses DB-stored template regions instead of in-code fallback. */
+  dbTemplateRegions?: DbTemplateRegion[];
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -68,15 +77,32 @@ function buildInitialConfigs(
   campaignType: string,
   tactics: Tactic[],
   allLanguages: Language[],
-  existingStructures: ExistingStructure[]
+  existingStructures: ExistingStructure[],
+  dbTemplateRegions?: DbTemplateRegion[]
 ): ConfigMap {
   const map: ConfigMap = new Map();
-  const template = getTemplate(campaignType);
-  if (!template) return map;
 
-  const langCodeToId = new Map(allLanguages.map((l) => [l.code, l.id]));
+  // Prefer DB-backed template; fall back to in-code template.
+  let regionNodes: { region: string; defaultLangIds: string[] }[];
 
-  for (const regionNode of template.regions) {
+  if (dbTemplateRegions && dbTemplateRegions.length > 0) {
+    regionNodes = dbTemplateRegions.map((r) => ({
+      region: r.region,
+      defaultLangIds: r.defaultLangIds,
+    }));
+  } else {
+    const template = getTemplate(campaignType);
+    if (!template) return map;
+    const langCodeToId = new Map(allLanguages.map((l) => [l.code, l.id]));
+    regionNodes = template.regions.map((r) => ({
+      region: r.region,
+      defaultLangIds: r.defaultLanguageCodes
+        .map((code) => langCodeToId.get(code))
+        .filter((id): id is string => id !== undefined),
+    }));
+  }
+
+  for (const regionNode of regionNodes) {
     for (const tactic of tactics) {
       const key = nodeKey(regionNode.region, tactic.id);
 
@@ -90,11 +116,8 @@ function buildInitialConfigs(
           nameplateIds: new Set(existing.nameplateIds),
         });
       } else {
-        const defaultLangIds = regionNode.defaultLanguageCodes
-          .map((code) => langCodeToId.get(code))
-          .filter((id): id is string => id !== undefined);
         map.set(key, {
-          langIds: new Set(defaultLangIds),
+          langIds: new Set(regionNode.defaultLangIds),
           nameplateIds: new Set(),
         });
       }
@@ -860,18 +883,18 @@ function PreviewBar({
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
-export function StructureBuilderV2({
-  campaign,
-  tactics,
-  allLanguages,
-  allNameplates,
-  userRole,
-  existingStructures,
-}: Props) {
+export function StructureBuilderV2(props: Props) {
+  const { campaign, tactics, allLanguages, allNameplates, userRole, existingStructures } = props;
   const router = useRouter();
 
   const template = getTemplate(campaign.campaign_type);
-  const regions = template?.regions ?? [];
+  const regions: RegionNode[] = props.dbTemplateRegions && props.dbTemplateRegions.length > 0
+    ? props.dbTemplateRegions.map((r) => ({
+        region: r.region,
+        parent: r.parent,
+        defaultLanguageCodes: [],
+      }))
+    : template?.regions ?? [];
 
   // ── State ──────────────────────────────────────────────────────────────────
   const [configs, setConfigs] = useState<ConfigMap>(() =>
@@ -879,7 +902,8 @@ export function StructureBuilderV2({
       campaign.campaign_type,
       tactics,
       allLanguages,
-      existingStructures
+      existingStructures,
+      props.dbTemplateRegions
     )
   );
 

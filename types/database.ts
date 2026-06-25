@@ -77,6 +77,33 @@ export type Nameplate = {
   created_at: string;
 };
 
+/** A campaign type (P&S, ITTT, Newcomer, …). */
+export type CampaignType = {
+  id: string;
+  name: string;
+  active: boolean;
+  created_at: string;
+};
+
+/** A region/sub-region node belonging to a campaign type template. */
+export type CampaignTypeRegion = {
+  id: string;
+  campaign_type_id: string;
+  region_name: string;
+  /** null = top-level region (no parent group label). */
+  parent_region_name: string | null;
+  sort_order: number;
+  created_at: string;
+};
+
+/** Default language selected for a region in a campaign type template. */
+export type CampaignTypeRegionLanguage = {
+  id: string;
+  campaign_type_region_id: string;
+  language_id: string;
+  created_at: string;
+};
+
 /** Execution status of a tracker item. Stored as text for future extensibility. */
 export type TrackerItemStatus = "pending" | "approval_pending" | "live";
 
@@ -326,6 +353,48 @@ export type Database = {
           status?: TrackerItemStatus;
           created_at?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_types: {
+        Row: CampaignType;
+        Insert: { id?: string; name: string; active?: boolean; created_at?: string };
+        Update: { id?: string; name?: string; active?: boolean; created_at?: string };
+        Relationships: [];
+      };
+      campaign_type_regions: {
+        Row: CampaignTypeRegion;
+        Insert: {
+          id?: string;
+          campaign_type_id: string;
+          region_name: string;
+          parent_region_name?: string | null;
+          sort_order?: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_type_id?: string;
+          region_name?: string;
+          parent_region_name?: string | null;
+          sort_order?: number;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_type_region_languages: {
+        Row: CampaignTypeRegionLanguage;
+        Insert: {
+          id?: string;
+          campaign_type_region_id: string;
+          language_id: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_type_region_id?: string;
+          language_id?: string;
+          created_at?: string;
         };
         Relationships: [];
       };

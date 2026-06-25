@@ -412,6 +412,171 @@ create trigger log_tracker_status_change_trigger
   execute procedure public.log_tracker_status_change();
 
 -- ===========================================================================
+-- Campaign Type Management (Structure Builder V2 prerequisite)
+--
+-- campaign_types        — first-class campaign type objects (P&S, ITTT, …)
+-- campaign_type_regions — region/sub-region hierarchy per type
+-- campaign_type_region_languages — default language selections per region
+--
+-- These tables are safe to add to an existing database; all statements are
+-- idempotent.
+-- ===========================================================================
+
+create table if not exists public.campaign_types (
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null unique,
+  active     boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.campaign_type_regions (
+  id                 uuid primary key default gen_random_uuid(),
+  campaign_type_id   uuid not null references public.campaign_types (id) on delete cascade,
+  region_name        text not null,
+  parent_region_name text,           -- null = top-level (no parent group)
+  sort_order         int  not null default 0,
+  created_at         timestamptz not null default now(),
+  unique (campaign_type_id, region_name)
+);
+
+create table if not exists public.campaign_type_region_languages (
+  id                       uuid primary key default gen_random_uuid(),
+  campaign_type_region_id  uuid not null references public.campaign_type_regions (id) on delete cascade,
+  language_id              uuid not null references public.languages (id),
+  created_at               timestamptz not null default now(),
+  unique (campaign_type_region_id, language_id)
+);
+
+-- RLS
+alter table public.campaign_types enable row level security;
+alter table public.campaign_type_regions enable row level security;
+alter table public.campaign_type_region_languages enable row level security;
+
+drop policy if exists "Authenticated can read campaign_types" on public.campaign_types;
+create policy "Authenticated can read campaign_types"
+  on public.campaign_types for select to authenticated using (true);
+
+drop policy if exists "Admins can manage campaign_types" on public.campaign_types;
+create policy "Admins can manage campaign_types"
+  on public.campaign_types for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+
+drop policy if exists "Authenticated can read campaign_type_regions" on public.campaign_type_regions;
+create policy "Authenticated can read campaign_type_regions"
+  on public.campaign_type_regions for select to authenticated using (true);
+
+drop policy if exists "Admins can manage campaign_type_regions" on public.campaign_type_regions;
+create policy "Admins can manage campaign_type_regions"
+  on public.campaign_type_regions for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+
+drop policy if exists "Authenticated can read campaign_type_region_languages" on public.campaign_type_region_languages;
+create policy "Authenticated can read campaign_type_region_languages"
+  on public.campaign_type_region_languages for select to authenticated using (true);
+
+drop policy if exists "Admins can manage campaign_type_region_languages" on public.campaign_type_region_languages;
+create policy "Admins can manage campaign_type_region_languages"
+  on public.campaign_type_region_languages for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+
+-- Seed: P&S and ITTT campaign types + ITTT full region/language template
+do $$
+declare
+  ittt_id uuid;
+begin
+  -- Campaign types
+  insert into public.campaign_types (name)
+  values ('P&S'), ('ITTT')
+  on conflict (name) do nothing;
+
+  select id into ittt_id from public.campaign_types where name = 'ITTT';
+
+  -- ITTT region hierarchy
+  insert into public.campaign_type_regions
+    (campaign_type_id, region_name, parent_region_name, sort_order)
+  values
+    (ittt_id, 'OTDA',   'CEN',  1),
+    (ittt_id, 'SWOTDA', 'CEN',  2),
+    (ittt_id, 'NOTDA',  'CEN',  3),
+    (ittt_id, 'VTDA',   'PAC',  4),
+    (ittt_id, 'BCITDA', 'PAC',  5),
+    (ittt_id, 'AB',     'PRA',  6),
+    (ittt_id, 'MB',     'PRA',  7),
+    (ittt_id, 'SK',     'PRA',  8),
+    (ittt_id, 'ATL',    null,   9),
+    (ittt_id, 'QUB',    null,  10)
+  on conflict (campaign_type_id, region_name) do nothing;
+
+  -- OTDA: CHS CHT FIL HIN PUN ARB SPN
+  insert into public.campaign_type_region_languages (campaign_type_region_id, language_id)
+  select r.id, l.id
+  from public.campaign_type_regions r cross join public.languages l
+  where r.campaign_type_id = ittt_id and r.region_name = 'OTDA'
+    and l.code in ('CHS','CHT','FIL','HIN','PUN','ARB','SPN')
+  on conflict do nothing;
+
+  -- SWOTDA: CHS CHT HIN PUN
+  insert into public.campaign_type_region_languages (campaign_type_region_id, language_id)
+  select r.id, l.id
+  from public.campaign_type_regions r cross join public.languages l
+  where r.campaign_type_id = ittt_id and r.region_name = 'SWOTDA'
+    and l.code in ('CHS','CHT','HIN','PUN')
+  on conflict do nothing;
+
+  -- NOTDA: HIN PUN
+  insert into public.campaign_type_region_languages (campaign_type_region_id, language_id)
+  select r.id, l.id
+  from public.campaign_type_regions r cross join public.languages l
+  where r.campaign_type_id = ittt_id and r.region_name = 'NOTDA'
+    and l.code in ('HIN','PUN')
+  on conflict do nothing;
+
+  -- VTDA: CHS CHT FIL HIN PUN
+  insert into public.campaign_type_region_languages (campaign_type_region_id, language_id)
+  select r.id, l.id
+  from public.campaign_type_regions r cross join public.languages l
+  where r.campaign_type_id = ittt_id and r.region_name = 'VTDA'
+    and l.code in ('CHS','CHT','FIL','HIN','PUN')
+  on conflict do nothing;
+
+  -- BCITDA: CHS CHT FIL HIN PUN
+  insert into public.campaign_type_region_languages (campaign_type_region_id, language_id)
+  select r.id, l.id
+  from public.campaign_type_regions r cross join public.languages l
+  where r.campaign_type_id = ittt_id and r.region_name = 'BCITDA'
+    and l.code in ('CHS','CHT','FIL','HIN','PUN')
+  on conflict do nothing;
+
+  -- AB MB SK: CHS CHT FIL HIN PUN SPN
+  insert into public.campaign_type_region_languages (campaign_type_region_id, language_id)
+  select r.id, l.id
+  from public.campaign_type_regions r cross join public.languages l
+  where r.campaign_type_id = ittt_id and r.region_name in ('AB','MB','SK')
+    and l.code in ('CHS','CHT','FIL','HIN','PUN','SPN')
+  on conflict do nothing;
+
+  -- ATL: CHS CHT HIN PUN
+  insert into public.campaign_type_region_languages (campaign_type_region_id, language_id)
+  select r.id, l.id
+  from public.campaign_type_regions r cross join public.languages l
+  where r.campaign_type_id = ittt_id and r.region_name = 'ATL'
+    and l.code in ('CHS','CHT','HIN','PUN')
+  on conflict do nothing;
+
+  -- QUB: ARB
+  insert into public.campaign_type_region_languages (campaign_type_region_id, language_id)
+  select r.id, l.id
+  from public.campaign_type_regions r cross join public.languages l
+  where r.campaign_type_id = ittt_id and r.region_name = 'QUB'
+    and l.code in ('ARB')
+  on conflict do nothing;
+end;
+$$;
+
+-- ===========================================================================
 -- Structure Builder V2 — Schema Additions
 --
 -- Run these statements manually in the Supabase SQL Editor to enable the

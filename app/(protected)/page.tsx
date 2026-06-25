@@ -7,6 +7,7 @@ import { NameplateList } from "@/components/nameplate-list";
 import { AddNameplateDialog } from "@/components/add-nameplate-dialog";
 import type {
   Campaign,
+  CampaignType,
   Language,
   Nameplate,
   Profile,
@@ -39,6 +40,7 @@ export default async function HomePage() {
     { data: allStructureRows },
     { data: languages },
     { data: nameplates },
+    { data: campaignTypes },
   ] = await Promise.all([
     supabase
       .from("campaigns")
@@ -61,6 +63,12 @@ export default async function HomePage() {
       .eq("active", true)
       .order("name", { ascending: true })
       .returns<Nameplate[]>(),
+    supabase
+      .from("campaign_types")
+      .select("*")
+      .eq("active", true)
+      .order("created_at", { ascending: true })
+      .returns<CampaignType[]>(),
   ]);
 
   const structureCounts: Record<string, number> = {};
@@ -90,7 +98,10 @@ export default async function HomePage() {
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-medium">Campaigns</h2>
           {profile?.role === "admin" && (
-            <CreateCampaignModal campaigns={campaigns ?? []} />
+            <CreateCampaignModal
+              campaigns={campaigns ?? []}
+              campaignTypes={campaignTypes ?? []}
+            />
           )}
         </div>
         <CampaignList campaigns={campaigns ?? []} structureCounts={structureCounts} />

@@ -8,59 +8,81 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CampaignSelector } from "@/components/campaign-selector";
-import type { Campaign } from "@/types/database";
-
-/** Version 1 only supports P&S; the type is hidden from users. */
-const CAMPAIGN_TYPE = "P&S";
+import type { Campaign, CampaignType } from "@/types/database";
 
 /**
  * Create-campaign form (Client Component).
  *
- * Version 1 only supports "create by copying an existing campaign", so a
- * source campaign is required. For now we ONLY insert the campaign row —
- * structure copying (tactics/regions/etc.) is deferred until tracker tables
- * exist. Statuses, history, and live dates are intentionally not copied.
- *
- * Reusable: the parent controls visibility and passes an `onSuccess` callback
- * (e.g. to close the modal). Real copy logic will be added here later.
+ * Requires a Campaign Type selection. Optionally copies structures from an
+ * existing campaign. After creation, routes to the Structure Builder V2.
  */
 export function CampaignForm({
   campaigns,
+  campaignTypes,
   onSuccess,
 }: {
   campaigns: Campaign[];
+  campaignTypes: CampaignType[];
   onSuccess?: () => void;
 }) {
   const router = useRouter();
-  const hasCampaigns = campaigns.length > 0;
 
   const [name, setName] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [selectedTypeName, setSelectedTypeName] = useState<string>(
+    campaignTypes[0]?.name ?? ""
+  );
+  const [newTypeName, setNewTypeName] = useState("");
+  const [showNewTypeInput, setShowNewTypeInput] = useState(false);
   const [copyFromId, setCopyFromId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  /** The campaign type name that will be used on submit. */
+  const resolvedType = showNewTypeInput
+    ? newTypeName.trim().toUpperCase()
+    : selectedTypeName;
+
+  async function handleCreateNewType() {
+    const trimmed = newTypeName.trim().toUpperCase();
+    if (!trimmed) return setError("Campaign type name is required.");
+    setError(null);
+    const supabase = createClient();
+    const { error: typeErr } = await supabase
+      .from("campaign_types")
+      .insert({ name: trimmed });
+    if (typeErr) {
+      setError(
+        typeErr.code === "23505"
+          ? `"${trimmed}" already exists.`
+          : typeErr.message
+      );
+      return;
+    }
+    setSelectedTypeName(trimmed);
+    setShowNewTypeInput(false);
+    setNewTypeName("");
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
 
-    if (hasCampaigns && !copyFromId) {
-      setError("Select a campaign to copy from.");
+    if (!resolvedType) {
+      setError("Select or create a campaign type.");
       return;
     }
 
     setLoading(true);
     const supabase = createClient();
 
-    // 1. Insert campaign row. Use .select().single() to get the new id back.
-    // New campaigns always start as 'active'. Statuses, history, and live dates
-    // are intentionally NOT copied.
+    // 1. Insert campaign row.
     const { data: newCampaign, error: insertError } = await supabase
       .from("campaigns")
       .insert({
         name: name.trim(),
-        campaign_type: CAMPAIGN_TYPE,
+        campaign_type: resolvedType,
         start_date: startDate || null,
         end_date: endDate || null,
         status: "active",
@@ -81,7 +103,7 @@ export function CampaignForm({
     }
 
     // 2. Copy structures only when there is a source campaign.
-    if (hasCampaigns && copyFromId) {
+    if (copyFromId) {
     const { data: sourceStructures } = await supabase
       .from("campaign_structures")
       .select("*")
@@ -211,7 +233,8 @@ export function CampaignForm({
 
     setLoading(false);
     onSuccess?.();
-    router.refresh();
+    // Route to Structure Builder V2 after creation.
+    router.push(`/campaigns/${newCampaign.id}/builder`);
   }
 
   return (
@@ -221,26 +244,78 @@ export function CampaignForm({
         <Input
           id="name"
           required
-          placeholder="P&S July 2026"
+          placeholder="ITTT July 2026"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
       </div>
 
-      {hasCampaigns ? (
+      {/* Campaign Type */}
+      <div className="flex flex-col gap-2">
+        <Label>Campaign Type</Label>
+        {showNewTypeInput ? (
+          <div className="flex flex-col gap-2">
+            <div className="flex gap-2">
+              <Input
+                autoFocus
+                placeholder="ITTT"
+                value={newTypeName}
+                onChange={(e) => setNewTypeName(e.target.value)}
+                className="uppercase"
+              />
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleCreateNewType}
+              >
+                Save Type
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => { setShowNewTypeInput(false); setNewTypeName(""); }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <select
+              className="flex-1 h-9 rounded-md border border-border bg-background px-3 text-sm"
+              value={selectedTypeName}
+              onChange={(e) => setSelectedTypeName(e.target.value)}
+            >
+              {campaignTypes.map((ct) => (
+                <option key={ct.id} value={ct.name}>{ct.name}</option>
+              ))}
+            </select>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setShowNewTypeInput(true)}
+            >
+              + New Type
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* Optional: copy from existing campaign */}
+      {campaigns.length > 0 && (
         <div className="flex flex-col gap-2">
-          <Label htmlFor="copy-from">Copy From Campaign</Label>
+          <Label htmlFor="copy-from">
+            Copy From Campaign{" "}
+            <span className="text-muted-foreground font-normal">(optional)</span>
+          </Label>
           <CampaignSelector
             campaigns={campaigns}
             value={copyFromId}
             onChange={setCopyFromId}
           />
         </div>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          No existing campaigns found. This campaign will be created from
-          scratch.
-        </p>
       )}
 
       <div className="grid grid-cols-2 gap-4">
@@ -270,8 +345,8 @@ export function CampaignForm({
         </p>
       ) : null}
 
-      <Button type="submit" disabled={loading || (hasCampaigns && !copyFromId)}>
-        {loading ? "Creating..." : "Create"}
+      <Button type="submit" disabled={loading || !resolvedType}>
+        {loading ? "Creating…" : "Create Campaign"}
       </Button>
     </form>
   );

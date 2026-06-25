@@ -4,6 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { StructureBuilderV2 } from "@/components/structure-builder-v2";
 import type {
   Campaign,
+  CampaignTypeRegion,
+  CampaignTypeRegionLanguage,
   Language,
   Nameplate,
   Profile,
@@ -78,6 +80,47 @@ export default async function BuilderV2Page({
 
   if (!campaign) notFound();
 
+  // ── DB template: fetch campaign type regions + default languages ───────────
+  let dbTemplateRegions: { region: string; parent: string | null; defaultLangIds: string[] }[] = [];
+
+  const { data: campaignTypeRow } = await supabase
+    .from("campaign_types")
+    .select("id")
+    .eq("name", campaign.campaign_type)
+    .maybeSingle();
+
+  if (campaignTypeRow) {
+    const { data: typeRegions } = await supabase
+      .from("campaign_type_regions")
+      .select("*")
+      .eq("campaign_type_id", campaignTypeRow.id)
+      .order("sort_order", { ascending: true })
+      .returns<CampaignTypeRegion[]>();
+
+    const regionIds = (typeRegions ?? []).map((r) => r.id);
+    const { data: regionLangs } =
+      regionIds.length > 0
+        ? await supabase
+            .from("campaign_type_region_languages")
+            .select("*")
+            .in("campaign_type_region_id", regionIds)
+            .returns<CampaignTypeRegionLanguage[]>()
+        : { data: [] as CampaignTypeRegionLanguage[] };
+
+    const langsByRegion = new Map<string, string[]>();
+    for (const rl of regionLangs ?? []) {
+      if (!langsByRegion.has(rl.campaign_type_region_id))
+        langsByRegion.set(rl.campaign_type_region_id, []);
+      langsByRegion.get(rl.campaign_type_region_id)!.push(rl.language_id);
+    }
+
+    dbTemplateRegions = (typeRegions ?? []).map((r) => ({
+      region: r.region_name,
+      parent: r.parent_region_name,
+      defaultLangIds: langsByRegion.get(r.id) ?? [],
+    }));
+  }
+
   const structureIds = (structures ?? []).map((s) => s.id);
 
   // ── Round 2: existing language + nameplate selections ─────────────────────
@@ -133,6 +176,7 @@ export default async function BuilderV2Page({
         allNameplates={allNameplates ?? []}
         userRole={profile?.role ?? "team"}
         existingStructures={existingStructures}
+        dbTemplateRegions={dbTemplateRegions}
       />
     </div>
   );
