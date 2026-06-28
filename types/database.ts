@@ -104,6 +104,15 @@ export type CampaignTypeRegionLanguage = {
   created_at: string;
 };
 
+/** Default nameplate assigned to a (region, tactic) pair in a campaign type template. */
+export type CampaignTypeRegionTacticNameplate = {
+  id: string;
+  campaign_type_region_id: string;
+  tactic_id: string;
+  nameplate_id: string;
+  created_at: string;
+};
+
 /** Execution status of a tracker item. Stored as text for future extensibility. */
 export type TrackerItemStatus = "pending" | "approval_pending" | "live";
 
@@ -394,6 +403,24 @@ export type Database = {
           id?: string;
           campaign_type_region_id?: string;
           language_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_type_region_tactic_nameplates: {
+        Row: CampaignTypeRegionTacticNameplate;
+        Insert: {
+          id?: string;
+          campaign_type_region_id: string;
+          tactic_id: string;
+          nameplate_id: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_type_region_id?: string;
+          tactic_id?: string;
+          nameplate_id?: string;
           created_at?: string;
         };
         Relationships: [];

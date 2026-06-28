@@ -418,6 +418,11 @@ function SwitchGuardDialog({
 // Main component props
 // ---------------------------------------------------------------------------
 
+export type CampaignTypeLink = {
+  name: string;
+  href: string;
+};
+
 type Props = {
   campaignName: string;
   campaignId: string;
@@ -427,6 +432,15 @@ type Props = {
   allTrackerItems: TrackerItem[];
   nameplateNames: Record<string, string>;
   languageCodes: Record<string, string>;
+  /** Name of the campaign type this campaign belongs to. */
+  campaignTypeName: string;
+  /** All active campaign types with a link to their latest campaign. */
+  campaignTypeLinks: CampaignTypeLink[];
+  /**
+   * Maps leaf region names to their parent group name (or null if top-level).
+   * e.g. { "OTDA": "CEN", "SWOTDA": "CEN", "ATL": null }
+   */
+  regionParents: Record<string, string | null>;
 };
 
 /**
@@ -446,19 +460,57 @@ export function TrackerWorkspace({
   allTrackerItems,
   nameplateNames,
   languageCodes,
+  campaignTypeName,
+  campaignTypeLinks,
+  regionParents,
 }: Props) {
   const router = useRouter();
   const isReadOnly = campaignStatus !== "active";
 
   // ── Region / Tactic selection ──────────────────────────────────────────────
 
-  const regions = useMemo(
-    () => [...new Set(structures.map((s) => s.region))].sort(),
-    [structures]
-  );
+  // Build ordered top-level navigation items from structures + regionParents.
+  // A "group" item is a named parent region (e.g. "CEN") that contains sub-regions.
+  // A "leaf" item is a region with no parent that appears directly at level 1.
+  const { topLevelItems, groupToLeaves } = useMemo(() => {
+    const groupToLeaves = new Map<string, string[]>();
+    const seenTopLevel = new Set<string>();
+    const topLevelItems: { name: string; isGroup: boolean }[] = [];
 
-  const [selectedRegion, setSelectedRegion] = useState<string>(
-    () => ([...new Set(structures.map((s) => s.region))].sort())[0] ?? ""
+    for (const s of structures) {
+      const parent = regionParents[s.region] ?? null;
+      if (parent) {
+        if (!groupToLeaves.has(parent)) groupToLeaves.set(parent, []);
+        if (!groupToLeaves.get(parent)!.includes(s.region))
+          groupToLeaves.get(parent)!.push(s.region);
+        if (!seenTopLevel.has(parent)) {
+          seenTopLevel.add(parent);
+          topLevelItems.push({ name: parent, isGroup: true });
+        }
+      } else {
+        if (!seenTopLevel.has(s.region)) {
+          seenTopLevel.add(s.region);
+          topLevelItems.push({ name: s.region, isGroup: false });
+        }
+      }
+    }
+
+    return { topLevelItems, groupToLeaves };
+  }, [structures, regionParents]);
+
+  const [selectedRegion, setSelectedRegion] = useState<string>(() => {
+    // Pick the first leaf region in appearance order from structures
+    const firstStruct = structures[0];
+    return firstStruct?.region ?? "";
+  });
+
+  // Derived: which top-level group (if any) contains the selected leaf region
+  const selectedGroup = regionParents[selectedRegion] ?? null;
+
+  // Sub-regions shown when a group is selected at level 1
+  const subRegionsForGroup = useMemo(
+    () => (selectedGroup ? (groupToLeaves.get(selectedGroup) ?? []) : []),
+    [selectedGroup, groupToLeaves]
   );
 
   const tacticsForRegion = useMemo(
@@ -470,11 +522,10 @@ export function TrackerWorkspace({
   );
 
   const [selectedTacticId, setSelectedTacticId] = useState<string>(() => {
-    const firstRegion =
-      ([...new Set(structures.map((s) => s.region))].sort())[0] ?? "";
+    const firstStruct = structures[0];
     return (
       structures
-        .filter((s) => s.region === firstRegion)
+        .filter((s) => s.region === (firstStruct?.region ?? ""))
         .sort((a, b) => a.tacticName.localeCompare(b.tacticName))[0]
         ?.tacticId ?? ""
     );
@@ -527,7 +578,9 @@ export function TrackerWorkspace({
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [confirmNav, setConfirmNav] = useState(false);
+  // Stores the target href when a nav-away is requested while dirty.
+  // null = dialog closed.
+  const [confirmNavHref, setConfirmNavHref] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
 
   // ── Switch-guard state ────────────────────────────────────────────────────
@@ -605,12 +658,16 @@ export function TrackerWorkspace({
 
   // ── Handlers ──────────────────────────────────────────────────────────────
 
-  function handleHomeClick() {
+  function handleNavClick(href: string) {
     if (isDirty) {
-      setConfirmNav(true);
+      setConfirmNavHref(href);
     } else {
-      router.push("/");
+      router.push(href);
     }
+  }
+
+  function handleHomeClick() {
+    handleNavClick("/");
   }
 
   const handleDragStart = useCallback(
@@ -727,6 +784,17 @@ export function TrackerWorkspace({
     }
   }
 
+  /** Handle clicking a top-level item (group or direct leaf). */
+  function trySetTopLevel(item: { name: string; isGroup: boolean }) {
+    if (item.isGroup) {
+      // Auto-select the first sub-region of the group
+      const firstLeaf = (groupToLeaves.get(item.name) ?? [])[0];
+      if (firstLeaf) trySetRegion(firstLeaf);
+    } else {
+      trySetRegion(item.name);
+    }
+  }
+
   function trySetTacticId(tacticId: string) {
     if (tacticId === selectedTacticId) return;
     if (isDirty) {
@@ -793,31 +861,93 @@ export function TrackerWorkspace({
 
       <div className="mx-auto max-w-[1600px] px-8 py-8 flex flex-col gap-8">
 
-      {/* ── Filters: Region + Tactic ─────────────────────────────────────── */}
-      {regions.length > 0 && (
+      {/* ── Campaign Type selector ───────────────────────────────────────── */}
+      {campaignTypeLinks.length > 1 && (
+        <div className="flex flex-col gap-3">
+          <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+            Campaign Type
+          </span>
+          <div className="flex flex-wrap gap-2">
+            {campaignTypeLinks.map((link) => (
+              <button
+                key={link.name}
+                onClick={() => handleNavClick(link.href)}
+                className={cn(
+                  "rounded px-4 py-1.5 text-sm font-semibold transition-all",
+                  link.name === campaignTypeName
+                    ? "bg-primary text-primary-foreground"
+                    : "border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+                )}
+              >
+                {link.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── Filters: Region + Sub-Region + Tactic ───────────────────────── */}
+      {topLevelItems.length > 0 && (
         <div className="flex flex-wrap items-start justify-between gap-6">
-          <div className="flex items-start gap-12">
+          <div className="flex flex-wrap items-start gap-12">
+            {/* Level 1: groups or direct leaves */}
             <div className="flex flex-col gap-3">
-              <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Region</span>
+              <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+                Region
+              </span>
               <div className="flex flex-wrap gap-2">
-                {regions.map((region) => (
-                  <button
-                    key={region}
-                    onClick={() => trySetRegion(region)}
-                    className={cn(
-                      "rounded px-4 py-1.5 text-sm font-semibold transition-all",
-                      selectedRegion === region
-                        ? "bg-primary text-primary-foreground"
-                        : "border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-                    )}
-                  >
-                    {region}
-                  </button>
-                ))}
+                {topLevelItems.map((item) => {
+                  const isActive = item.isGroup
+                    ? selectedGroup === item.name
+                    : selectedRegion === item.name;
+                  return (
+                    <button
+                      key={item.name}
+                      onClick={() => trySetTopLevel(item)}
+                      className={cn(
+                        "rounded px-4 py-1.5 text-sm font-semibold transition-all",
+                        isActive
+                          ? "bg-primary text-primary-foreground"
+                          : "border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+                      )}
+                    >
+                      {item.name}
+                    </button>
+                  );
+                })}
               </div>
             </div>
+
+            {/* Level 2: sub-regions (only when a group is selected) */}
+            {selectedGroup && subRegionsForGroup.length > 0 && (
+              <div className="flex flex-col gap-3">
+                <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+                  Sub Region
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {subRegionsForGroup.map((sub) => (
+                    <button
+                      key={sub}
+                      onClick={() => trySetRegion(sub)}
+                      className={cn(
+                        "rounded px-4 py-1.5 text-sm font-semibold transition-all",
+                        selectedRegion === sub
+                          ? "bg-primary text-primary-foreground"
+                          : "border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+                      )}
+                    >
+                      {sub}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Tactic */}
             <div className="flex flex-col gap-3">
-              <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Tactic</span>
+              <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+                Tactic
+              </span>
               <div className="flex flex-wrap gap-2">
                 {tacticsForRegion.map((s) => (
                   <button
@@ -947,10 +1077,13 @@ export function TrackerWorkspace({
 
       {/* ── Dialogs ──────────────────────────────────────────────────────── */}
       <ConfirmDialog
-        open={confirmNav}
+        open={confirmNavHref !== null}
         message="You have unsaved changes. If you leave now, your changes will be lost."
-        onConfirm={() => router.push("/")}
-        onCancel={() => setConfirmNav(false)}
+        onConfirm={() => {
+          if (confirmNavHref) router.push(confirmNavHref);
+          setConfirmNavHref(null);
+        }}
+        onCancel={() => setConfirmNavHref(null)}
       />
       <SwitchGuardDialog
         open={pendingSwitch !== null}

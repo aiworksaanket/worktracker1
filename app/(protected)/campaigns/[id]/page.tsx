@@ -12,6 +12,9 @@ type StructureRow = {
 };
 type StructureNpRow = { campaign_structure_id: string; nameplate_id: string };
 type StructureLangRow = { campaign_structure_id: string; language_id: string };
+type CampaignTypeRow = { name: string };
+type CampaignForTypeRow = { id: string; campaign_type: string };
+type RegionParentRow = { region_name: string; parent_region_name: string | null };
 
 export default async function CampaignDetailPage({
   params,
@@ -32,6 +35,8 @@ export default async function CampaignDetailPage({
     { data: structures },
     { data: allLanguages },
     { data: allNameplates },
+    { data: activeCampaignTypes },
+    { data: allCampaignsForTypes },
   ] = await Promise.all([
     supabase
       .from("campaigns")
@@ -52,13 +57,42 @@ export default async function CampaignDetailPage({
       .returns<StructureRow[]>(),
     supabase.from("languages").select("*").returns<Language[]>(),
     supabase.from("nameplates").select("*").returns<Nameplate[]>(),
+    supabase
+      .from("campaign_types")
+      .select("name")
+      .eq("active", true)
+      .order("created_at", { ascending: true })
+      .returns<CampaignTypeRow[]>(),
+    supabase
+      .from("campaigns")
+      .select("id, campaign_type")
+      .order("created_at", { ascending: false })
+      .returns<CampaignForTypeRow[]>(),
   ]);
 
   if (!campaign) notFound();
 
   const structureIds = (structures ?? []).map((s) => s.id);
 
-  // ── Round 2 (parallel) ────────────────────────────────────────────────────
+  // ── Build campaign type navigation links ──────────────────────────────────
+  // Map: type name → most-recent campaign ID (campaigns are ordered desc by created_at)
+  const latestCampaignByType = new Map<string, string>();
+  for (const c of allCampaignsForTypes ?? []) {
+    if (!latestCampaignByType.has(c.campaign_type)) {
+      latestCampaignByType.set(c.campaign_type, c.id);
+    }
+  }
+  // Only show types that have at least one campaign
+  const campaignTypeLinks = (activeCampaignTypes ?? [])
+    .filter((t) => latestCampaignByType.has(t.name))
+    .map((t) => ({
+      name: t.name,
+      href: `/campaigns/${latestCampaignByType.get(t.name)}`,
+    }));
+
+  // ── Round 2 (parallel): structure join data + tracker items ─────────────
+  const campaignTypeName = campaign.campaign_type;
+
   const [
     { data: structureNps },
     { data: structureLangs },
@@ -88,6 +122,26 @@ export default async function CampaignDetailPage({
           Promise.resolve({ data: [] as TrackerItem[], error: null }),
         ]
   );
+
+  // ── Fetch region parent groupings for this campaign type ─────────────────
+  let regionParents: Record<string, string | null> = {};
+  const { data: campaignTypeRow } = await supabase
+    .from("campaign_types")
+    .select("id")
+    .eq("name", campaignTypeName)
+    .maybeSingle();
+
+  if (campaignTypeRow?.id) {
+    const { data: typeRegions } = await supabase
+      .from("campaign_type_regions")
+      .select("region_name, parent_region_name")
+      .eq("campaign_type_id", campaignTypeRow.id)
+      .returns<RegionParentRow[]>();
+
+    for (const r of typeRegions ?? []) {
+      regionParents[r.region_name] = r.parent_region_name;
+    }
+  }
 
   // ── Build StructureData[] ─────────────────────────────────────────────────
   const npsByStructure = new Map<string, string[]>();
@@ -129,6 +183,9 @@ export default async function CampaignDetailPage({
       allTrackerItems={allTrackerItems ?? []}
       nameplateNames={nameplateNames}
       languageCodes={languageCodes}
+      campaignTypeName={campaignTypeName}
+      campaignTypeLinks={campaignTypeLinks}
+      regionParents={regionParents}
     />
   );
 }

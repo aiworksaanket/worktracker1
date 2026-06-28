@@ -58,19 +58,13 @@ export function CampaignCard({
           variant="outline"
           size="sm"
           nativeButton={false}
-          render={<Link href={`/campaigns/${campaign.id}/builder`}>Builder V2</Link>}
+          render={<Link href={`/campaign-builder/${campaign.id}`}>Campaign Builder</Link>}
         />
         <Button
           variant="outline"
           size="sm"
           nativeButton={false}
-          render={<Link href={`/campaigns/${campaign.id}/structure`}>Structure</Link>}
-        />
-        <Button
-          variant="outline"
-          size="sm"
-          nativeButton={false}
-          render={<Link href={`/campaigns/${campaign.id}`}>Open Campaign</Link>}
+          render={<Link href={`/campaigns/${campaign.id}`}>Work Tracker</Link>}
         />
       </CardFooter>
     </Card>

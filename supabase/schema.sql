@@ -7,6 +7,49 @@
 -- Users are created manually in Supabase Auth; a matching `profiles` row is
 -- created here. Tracker tables are added in later phases.
 
+-- ===========================================================================
+-- LIVE DB DRIFT LOG
+--
+-- This file is the CANONICAL SOURCE OF TRUTH for the database structure.
+-- Each entry records a reconciliation between this file and the live
+-- production database (project: puvkcziwfrulxzugtoys / "Worktracker").
+--
+-- ---------------------------------------------------------------------------
+-- 2026-06-26 — Reconcile campaign_tracker_items with live production schema
+--
+-- Type: DOCUMENTATION ONLY. No production data was modified, and no tables
+--       were created or dropped in the live database during this update.
+--       The live DB was introspected (read-only) and this file was edited to
+--       match it exactly.
+--
+-- What differed (this file BEFORE → live database):
+--   1. Column `campaign_tracker_items.campaign_structure_id` existed in the
+--      live DB (uuid NOT NULL, FK → campaign_structures.id) but was MISSING
+--      from this file. The entire application reads/writes this column, so the
+--      file could not recreate the real schema.
+--   2. The unique index on campaign_tracker_items differed:
+--        - This file declared `uniq_campaign_tracker_item`
+--          on (campaign_id, nameplate_id, language_id)  — NOT present in live.
+--        - The live DB has `uniq_campaign_tracker_item_v2`
+--          on (campaign_structure_id, nameplate_id, language_id).
+--
+-- Why it changed:
+--   The tracker was migrated so that execution state is scoped per
+--   campaign_structure (Region + Tactic) rather than per campaign. The column
+--   and the v2 unique index were added directly in the live DB during that
+--   migration but never back-ported into this file.
+--
+-- Fix applied here:
+--   - Added `campaign_structure_id` (NOT NULL, FK) to the
+--     campaign_tracker_items table definition.
+--   - Replaced the outdated unique index with `uniq_campaign_tracker_item_v2`.
+--   - Added an idempotent reconciliation block so an older database can be
+--     brought forward manually without error (run by hand if ever needed).
+--
+-- Verified: after this edit, schema.sql matches the live database structure
+--   (tables, columns, constraints, indexes, RLS policies, triggers, enums).
+-- ===========================================================================
+
 -- 1. Role enum: admin (full access) | team (limited access).
 do $$
 begin
@@ -284,28 +327,56 @@ on conflict (name) do nothing;
 -- ===========================================================================
 -- Part 9A — Tracker Execution State
 --
--- campaign_tracker_items stores one row per (campaign, nameplate, language)
--- combination. Status starts as 'pending'; 'live' is set when the item goes
--- live. Kept separate from structure tables so structural edits and execution
--- state evolve independently.
+-- campaign_tracker_items stores one row per (campaign_structure, nameplate,
+-- language) combination — i.e. execution state is scoped per Region + Tactic
+-- via campaign_structure_id. Status starts as 'pending'; 'live' is set when the
+-- item goes live. Kept separate from structure tables so structural edits and
+-- execution state evolve independently.
 --
 -- status is stored as text for future flexibility
 -- (e.g. approval_pending, qa_completed).
 -- ===========================================================================
 
+-- NOTE: `campaign_structure_id` scopes execution state to a specific
+-- Region + Tactic (campaign_structures row). It is declared last to match the
+-- live column order (it was added to production after the original table).
 create table if not exists public.campaign_tracker_items (
-  id           uuid primary key default gen_random_uuid(),
-  campaign_id  uuid not null references public.campaigns (id),
-  nameplate_id uuid not null references public.nameplates (id),
-  language_id  uuid not null references public.languages (id),
-  status       text not null default 'pending',
-  created_at   timestamptz not null default now(),
-  updated_at   timestamptz not null default now()
+  id                    uuid primary key default gen_random_uuid(),
+  campaign_id           uuid not null references public.campaigns (id),
+  nameplate_id          uuid not null references public.nameplates (id),
+  language_id           uuid not null references public.languages (id),
+  status                text not null default 'pending',
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz not null default now(),
+  campaign_structure_id uuid not null references public.campaign_structures (id)
 );
 
--- One tracker item per (campaign, nameplate, language) combination.
-create unique index if not exists uniq_campaign_tracker_item
-  on public.campaign_tracker_items (campaign_id, nameplate_id, language_id);
+-- Reconciliation (idempotent): bring an older database forward to match live.
+-- Safe to run by hand; on the current production DB every statement is a no-op
+-- because the column, FK, and v2 index already exist.
+alter table public.campaign_tracker_items
+  add column if not exists campaign_structure_id uuid references public.campaign_structures (id);
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'campaign_tracker_items_campaign_structure_id_fkey'
+  ) then
+    alter table public.campaign_tracker_items
+      add constraint campaign_tracker_items_campaign_structure_id_fkey
+      foreign key (campaign_structure_id) references public.campaign_structures (id);
+  end if;
+end
+$$;
+
+-- One tracker item per (campaign_structure, nameplate, language) combination.
+-- Live index name is `uniq_campaign_tracker_item_v2`. The pre-migration index
+-- `uniq_campaign_tracker_item` (campaign_id, nameplate_id, language_id) is not
+-- present in production; drop it if a legacy DB still has it.
+drop index if exists uniq_campaign_tracker_item;
+create unique index if not exists uniq_campaign_tracker_item_v2
+  on public.campaign_tracker_items (campaign_structure_id, nameplate_id, language_id);
 
 alter table public.campaign_tracker_items enable row level security;
 
@@ -447,10 +518,23 @@ create table if not exists public.campaign_type_region_languages (
   unique (campaign_type_region_id, language_id)
 );
 
+-- Default nameplate assignments per (region, tactic) in a campaign type template.
+-- Stored separately from per-campaign structures so the template can be updated
+-- without affecting campaigns that have already been generated.
+create table if not exists public.campaign_type_region_tactic_nameplates (
+  id                       uuid primary key default gen_random_uuid(),
+  campaign_type_region_id  uuid not null references public.campaign_type_regions (id) on delete cascade,
+  tactic_id                uuid not null references public.tactics (id),
+  nameplate_id             uuid not null references public.nameplates (id),
+  created_at               timestamptz not null default now(),
+  unique (campaign_type_region_id, tactic_id, nameplate_id)
+);
+
 -- RLS
 alter table public.campaign_types enable row level security;
 alter table public.campaign_type_regions enable row level security;
 alter table public.campaign_type_region_languages enable row level security;
+alter table public.campaign_type_region_tactic_nameplates enable row level security;
 
 drop policy if exists "Authenticated can read campaign_types" on public.campaign_types;
 create policy "Authenticated can read campaign_types"
@@ -479,6 +563,16 @@ create policy "Authenticated can read campaign_type_region_languages"
 drop policy if exists "Admins can manage campaign_type_region_languages" on public.campaign_type_region_languages;
 create policy "Admins can manage campaign_type_region_languages"
   on public.campaign_type_region_languages for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+
+drop policy if exists "Authenticated can read campaign_type_region_tactic_nameplates" on public.campaign_type_region_tactic_nameplates;
+create policy "Authenticated can read campaign_type_region_tactic_nameplates"
+  on public.campaign_type_region_tactic_nameplates for select to authenticated using (true);
+
+drop policy if exists "Admins can manage campaign_type_region_tactic_nameplates" on public.campaign_type_region_tactic_nameplates;
+create policy "Admins can manage campaign_type_region_tactic_nameplates"
+  on public.campaign_type_region_tactic_nameplates for all to authenticated
   using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
   with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
 

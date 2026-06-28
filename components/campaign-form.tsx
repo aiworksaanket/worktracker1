@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/client";
+import { createCampaignType } from "@/app/(protected)/campaign-types/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,21 +49,15 @@ export function CampaignForm({
     const trimmed = newTypeName.trim().toUpperCase();
     if (!trimmed) return setError("Campaign type name is required.");
     setError(null);
-    const supabase = createClient();
-    const { error: typeErr } = await supabase
-      .from("campaign_types")
-      .insert({ name: trimmed });
-    if (typeErr) {
-      setError(
-        typeErr.code === "23505"
-          ? `"${trimmed}" already exists.`
-          : typeErr.message
-      );
+    const result = await createCampaignType(trimmed);
+    if (!result.ok) {
+      setError(result.error);
       return;
     }
     setSelectedTypeName(trimmed);
     setShowNewTypeInput(false);
     setNewTypeName("");
+    router.refresh();
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -233,8 +228,8 @@ export function CampaignForm({
 
     setLoading(false);
     onSuccess?.();
-    // Route to Structure Builder V2 after creation.
-    router.push(`/campaigns/${newCampaign.id}/builder`);
+    // Route to the Campaign Workspace (combined template editor + generator).
+    router.push(`/campaign-builder/${newCampaign.id}`);
   }
 
   return (

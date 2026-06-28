@@ -18,14 +18,18 @@ export function TopNav({ trackerCampaignId, profile }: Props) {
   const links = [
     { label: "Dashboard", href: "/dashboard", match: /^\/dashboard/ },
     {
-      label: "Tracker",
-      href: trackerCampaignId ? `/campaigns/${trackerCampaignId}` : "/",
+      // Campaign Builder — visible to all; admin creates/configures, team views.
+      // Also stays highlighted when navigating into /campaign-types/[id] (template editor).
+      label: "Campaign Builder",
+      href: "/campaign-builder",
+      match: /^\/campaign-builder|^\/campaign-types/,
+    },
+    {
+      label: "Work Tracker",
+      href: trackerCampaignId ? `/campaigns/${trackerCampaignId}` : "/campaign-builder",
       match: /^\/campaigns\//,
     },
-    { label: "Campaigns", href: "/", match: /^\/$/ },
-    ...(profile?.role === "admin"
-      ? [{ label: "Campaign Types", href: "/campaign-types", match: /^\/campaign-types/ }]
-      : []),
+    { label: "Campaign Timeline", href: "/timeline", match: /^\/timeline/ },
   ];
 
   const initials =

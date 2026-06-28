@@ -25,6 +25,7 @@ type ItemRow = {
 
 type LangRow = { id: string; code: string };
 type NpRow = { id: string; name: string };
+type CampaignTypeRow = { name: string };
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
@@ -34,15 +35,15 @@ export default async function DashboardPage({
   searchParams: Promise<{ type?: string }>;
 }) {
   const { type: rawType } = await searchParams;
-  const selectedType = rawType ?? "P&S";
 
   const supabase = await createClient();
 
-  // ── Round 1: lookup tables + all campaigns ──────────────────────────────────
+  // ── Round 1: lookup tables + all campaigns + active campaign types ──────────
   const [
     { data: allCampaigns },
     { data: languages },
     { data: nameplates },
+    { data: dbCampaignTypes },
   ] = await Promise.all([
     supabase
       .from("campaigns")
@@ -51,11 +52,34 @@ export default async function DashboardPage({
       .returns<CampaignRow[]>(),
     supabase.from("languages").select("id, code").returns<LangRow[]>(),
     supabase.from("nameplates").select("id, name").returns<NpRow[]>(),
+    supabase
+      .from("campaign_types")
+      .select("name")
+      .eq("active", true)
+      .order("created_at", { ascending: true })
+      .returns<CampaignTypeRow[]>(),
   ]);
 
+  // Build the selector list from campaign types that have at least one campaign.
+  // Ordering: DB campaign_types order first (preserves user-defined sort),
+  // then any legacy types found in campaigns that are no longer in the table.
+  // Types in campaign_types with zero campaigns are intentionally excluded —
+  // they are template-only and have nothing to display on the Dashboard.
+  const campaignTypesWithCampaigns = new Set(
+    (allCampaigns ?? []).map((c) => c.campaign_type)
+  );
+  const dbTypeNames = (dbCampaignTypes ?? []).map((t) => t.name);
+  const seenDbNames = new Set(dbTypeNames);
   const campaignTypes = [
-    ...new Set((allCampaigns ?? []).map((c) => c.campaign_type)),
-  ].sort();
+    // DB-ordered types that have at least one campaign
+    ...dbTypeNames.filter((name) => campaignTypesWithCampaigns.has(name)),
+    // Legacy types present in campaigns but no longer in campaign_types table
+    ...[...campaignTypesWithCampaigns]
+      .filter((n) => !seenDbNames.has(n))
+      .sort(),
+  ];
+
+  const selectedType = rawType ?? campaignTypes[0] ?? "P&S";
 
   // Most-recent campaign of the selected type.
   const campaign =

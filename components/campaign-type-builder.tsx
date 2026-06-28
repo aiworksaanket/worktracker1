@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useCallback, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   DndContext,
@@ -12,31 +12,70 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { createClient } from "@/lib/supabase/client";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import {
+  saveCampaignTypeTemplate,
+  type TemplateRegionInput,
+} from "@/app/(protected)/campaign-types/actions";
+import { generateCampaignStructures } from "@/app/(protected)/campaigns/actions";
+import { orderTactics } from "@/lib/campaign-templates";
 import type {
+  CampaignStatus,
   CampaignType,
   CampaignTypeRegion,
   Language,
+  Nameplate,
+  Tactic,
 } from "@/types/database";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 type LocalRegion = {
-  dbId: string | null; // null = new, not yet persisted
+  dbId: string | null;
   region_name: string;
   parent_region_name: string | null;
   sort_order: number;
   selectedLangIds: Set<string>;
+  /** tacticId → selected nameplate IDs for this region+tactic */
+  tacticNameplateIds: Map<string, Set<string>>;
+};
+
+/** When the builder is opened from the Campaign Workspace. */
+export type CampaignContext = {
+  id: string;
+  name: string;
+  campaign_type: string;
+  status: CampaignStatus;
+  /** Number of campaign_structures rows; 0 = not yet generated. */
+  structureCount: number;
 };
 
 type Props = {
   campaignType: CampaignType;
-  initialRegions: (CampaignTypeRegion & { defaultLangIds: string[] })[];
+  initialRegions: (CampaignTypeRegion & {
+    defaultLangIds: string[];
+    tacticNameplateIds: Record<string, string[]>;
+  })[];
   allLanguages: Language[];
+  allNameplates: Nameplate[];
+  allTactics: Tactic[];
   userRole: "admin" | "team";
+  /**
+   * When provided, the builder is rendered in Campaign Workspace mode:
+   * - Campaign header instead of Campaign Type header
+   * - "Save Configuration" saves the Campaign Type template
+   * - "Generate Campaign" builds structures and tracker items
+   */
+  campaign?: CampaignContext;
 };
 
-// ─── DnD sub-components (same pattern as structure-builder-v2) ────────────────
+// ─── Shared DnD primitives (same pattern throughout the app) ─────────────────
 
 function DraggableChip({
   itemId,
@@ -110,7 +149,7 @@ function DropZone({
   );
 }
 
-// ─── Sidebar ──────────────────────────────────────────────────────────────────
+// ─── Region Sidebar ───────────────────────────────────────────────────────────
 
 function BuilderSidebar({
   typeName,
@@ -128,7 +167,10 @@ function BuilderSidebar({
     const map = new Map<string | null, LocalRegion[]>();
     for (const r of regions) {
       const key = r.parent_region_name;
-      if (!map.has(key)) { order.push(key); map.set(key, []); }
+      if (!map.has(key)) {
+        order.push(key);
+        map.set(key, []);
+      }
       map.get(key)!.push(r);
     }
     return order.map((p) => ({ parent: p, children: map.get(p)! }));
@@ -166,12 +208,24 @@ function BuilderSidebar({
                 >
                   <span>{r.region_name}</span>
                   {r.dbId === null && (
-                    <span className={cn("text-[10px] italic", active ? "text-primary-foreground/70" : "text-muted-foreground/60")}>
+                    <span
+                      className={cn(
+                        "text-[10px] italic",
+                        active
+                          ? "text-primary-foreground/70"
+                          : "text-muted-foreground/60"
+                      )}
+                    >
                       new
                     </span>
                   )}
                   {hasLangs && r.dbId !== null && (
-                    <span className={cn("h-1.5 w-1.5 rounded-full shrink-0", active ? "bg-primary-foreground" : "bg-foreground")} />
+                    <span
+                      className={cn(
+                        "h-1.5 w-1.5 rounded-full shrink-0",
+                        active ? "bg-primary-foreground" : "bg-foreground"
+                      )}
+                    />
                   )}
                 </button>
               );
@@ -183,21 +237,97 @@ function BuilderSidebar({
   );
 }
 
-// ─── Language DnD panel ───────────────────────────────────────────────────────
+// ─── Quick Create Language ────────────────────────────────────────────────────
+
+function QuickCreateLanguage({
+  onCreated,
+  onClose,
+}: {
+  onCreated: (lang: Language) => void;
+  onClose: () => void;
+}) {
+  const [code, setCode] = useState("");
+  const [isCreating, setIsCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setIsCreating(true);
+    setError(null);
+    try {
+      const { quickCreateLanguage } = await import(
+        "@/app/(protected)/campaigns/actions"
+      );
+      const result = await quickCreateLanguage({ code: code.trim() });
+      if (!result.ok) {
+        setError(result.error ?? "Failed");
+        return;
+      }
+      onCreated(result.language as Language);
+    } catch {
+      setError("Failed to create language.");
+    } finally {
+      setIsCreating(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="flex flex-col gap-2 rounded-lg border border-border p-3"
+    >
+      <p className="text-xs font-bold text-foreground">New Language</p>
+      <div className="flex gap-2">
+        <Input
+          required
+          autoFocus
+          placeholder="EN-CA"
+          value={code}
+          onChange={(e) => setCode(e.target.value.toUpperCase())}
+          className="h-7 flex-1 text-xs uppercase"
+        />
+        <Button type="submit" size="sm" disabled={isCreating} className="h-7 text-xs">
+          {isCreating ? "…" : "Add"}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={onClose}
+          className="h-7 text-xs"
+        >
+          Cancel
+        </Button>
+      </div>
+      {error && <p className="text-[11px] text-destructive">{error}</p>}
+    </form>
+  );
+}
+
+// ─── Language Panel ───────────────────────────────────────────────────────────
 
 function LangPanel({
   allLanguages,
   selectedIds,
   onMove,
+  onCreated,
+  showCreate,
+  onToggleCreate,
 }: {
   allLanguages: Language[];
   selectedIds: Set<string>;
   onMove: (langId: string, to: "selected" | "available") => void;
+  onCreated?: (lang: Language) => void;
+  showCreate?: boolean;
+  onToggleCreate?: () => void;
 }) {
   function handleDragEnd(event: DragEndEvent) {
     const { over, active } = event;
     if (!over) return;
-    const { itemId, zone } = active.data.current as { itemId: string; zone: string };
+    const { itemId, zone } = active.data.current as {
+      itemId: string;
+      zone: string;
+    };
     const target = over.id as string;
     if (zone === target) return;
     onMove(itemId, target === "langSelected" ? "selected" : "available");
@@ -207,16 +337,137 @@ function LangPanel({
   const selected = allLanguages.filter((l) => selectedIds.has(l.id));
 
   return (
-    <DndContext id="lang-dnd" onDragEnd={handleDragEnd}>
+    <div className="flex flex-col gap-2">
+      <DndContext id="lang-dnd" onDragEnd={handleDragEnd}>
+        <div className="grid grid-cols-2 gap-3">
+          <DropZone
+            id="langAvailable"
+            title="Available Languages"
+            count={available.length}
+            emptyText="All languages selected"
+          >
+            {available.map((l) => (
+              <DraggableChip
+                key={l.id}
+                itemId={l.id}
+                label={l.code}
+                zone="langAvailable"
+                selected={false}
+              />
+            ))}
+          </DropZone>
+          <DropZone
+            id="langSelected"
+            title="Selected Languages"
+            count={selected.length}
+            emptyText="Drag languages here"
+          >
+            {selected.map((l) => (
+              <DraggableChip
+                key={l.id}
+                itemId={l.id}
+                label={l.code}
+                zone="langSelected"
+                selected={true}
+              />
+            ))}
+          </DropZone>
+        </div>
+      </DndContext>
+
+      {/* Inline create */}
+      {onCreated && onToggleCreate && (
+        showCreate ? (
+          <QuickCreateLanguage
+            onCreated={(lang) => { onCreated(lang); onToggleCreate(); }}
+            onClose={onToggleCreate}
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={onToggleCreate}
+            className="self-start text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground transition-colors"
+          >
+            + New Language
+          </button>
+        )
+      )}
+    </div>
+  );
+}
+
+// ─── Nameplate Panel ──────────────────────────────────────────────────────────
+
+function NameplatePanel({
+  allNameplates,
+  selectedIds,
+  isSocial,
+  onMove,
+}: {
+  allNameplates: Nameplate[];
+  selectedIds: Set<string>;
+  isSocial: boolean;
+  onMove: (npId: string, to: "selected" | "available") => void;
+}) {
+  function handleDragEnd(event: DragEndEvent) {
+    const { over, active } = event;
+    if (!over) return;
+    const { itemId, zone: fromZone } = active.data.current as {
+      itemId: string;
+      zone: string;
+    };
+    const targetZone = over.id as string;
+    if (fromZone === targetZone) return;
+    onMove(itemId, targetZone === "npSelected" ? "selected" : "available");
+  }
+
+  function chipLabel(np: Nameplate): string {
+    return np.audience ? `${np.name} [${np.audience}]` : np.name;
+  }
+
+  const available = allNameplates.filter((n) => {
+    if (!n.active || selectedIds.has(n.id)) return false;
+    if (isSocial) {
+      return n.audience != null || /\[.+\]/.test(n.name);
+    }
+    return true;
+  });
+
+  const selected = allNameplates.filter((n) => selectedIds.has(n.id));
+
+  return (
+    <DndContext id="np-dnd" onDragEnd={handleDragEnd}>
       <div className="grid grid-cols-2 gap-3">
-        <DropZone id="langAvailable" title="Available Languages" count={available.length} emptyText="All languages selected">
-          {available.map((l) => (
-            <DraggableChip key={l.id} itemId={l.id} label={l.code} zone="langAvailable" selected={false} />
+        <DropZone
+          id="npAvailable"
+          title="Available Nameplates"
+          count={available.length}
+          emptyText="No nameplates available"
+        >
+          {available.map((np) => (
+            <DraggableChip
+              key={np.id}
+              itemId={np.id}
+              label={chipLabel(np)}
+              zone="npAvailable"
+              selected={false}
+            />
           ))}
         </DropZone>
-        <DropZone id="langSelected" title="Selected Languages" count={selected.length} emptyText="Drag languages here">
-          {selected.map((l) => (
-            <DraggableChip key={l.id} itemId={l.id} label={l.code} zone="langSelected" selected={true} />
+        <DropZone
+          id="npSelected"
+          title="Selected Nameplates"
+          count={selected.length}
+          emptyText="Drag nameplates here"
+        >
+          {selected.map((np) => (
+            <DraggableChip
+              key={np.id}
+              itemId={np.id}
+              label={chipLabel(np)}
+              zone="npSelected"
+              selected={true}
+            />
           ))}
         </DropZone>
       </div>
@@ -224,7 +475,142 @@ function LangPanel({
   );
 }
 
-// ─── Add Region form ──────────────────────────────────────────────────────────
+// ─── Quick Create Nameplate ───────────────────────────────────────────────────
+
+const CATEGORIES = ["Display", "Demand Gen", "Social", "YouTube"] as const;
+const AUDIENCES = [
+  "FamilyBuilders",
+  "AdventureSeekers",
+  "UrbanDaytrippers",
+  "AllOwners",
+] as const;
+
+function QuickCreateNameplate({
+  onCreated,
+  onClose,
+}: {
+  onCreated: (np: Nameplate) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState("");
+  const [audience, setAudience] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const trimmedName = name.trim();
+    if (!trimmedName) return setError("Name is required.");
+
+    startTransition(async () => {
+      const { quickCreateNameplate } = await import(
+        "@/app/(protected)/campaigns/actions"
+      );
+      const result = await quickCreateNameplate({
+        name: trimmedName,
+        category: category || null,
+        audience: audience || null,
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      onCreated(result.nameplate);
+    });
+  }
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4 flex flex-col gap-3 max-w-md">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-bold text-foreground">New Nameplate</h3>
+        <button
+          onClick={onClose}
+          className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+        >
+          ✕
+        </button>
+      </div>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          <label className="text-xs font-semibold text-muted-foreground">
+            Name *
+          </label>
+          <Input
+            autoFocus
+            placeholder="RegularTires"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="h-8 text-sm"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-semibold text-muted-foreground">
+              Category
+            </label>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="h-8 rounded-md border border-border bg-background px-2 text-sm"
+            >
+              <option value="">— none —</option>
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-semibold text-muted-foreground">
+              Audience
+            </label>
+            <select
+              value={audience}
+              onChange={(e) => setAudience(e.target.value)}
+              className="h-8 rounded-md border border-border bg-background px-2 text-sm"
+            >
+              <option value="">— none —</option>
+              {AUDIENCES.map((a) => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        {(name || category || audience) && (
+          <p className="text-xs text-muted-foreground">
+            Preview:{" "}
+            <span className="font-bold text-foreground">
+              {name || "…"}
+              {audience ? ` [${audience}]` : ""}
+            </span>
+          </p>
+        )}
+        {error && <p className="text-xs text-destructive">{error}</p>}
+        <div className="flex gap-2">
+          <Button type="submit" size="sm" disabled={isPending}>
+            {isPending ? "Saving…" : "Save"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={onClose}
+            disabled={isPending}
+          >
+            Cancel
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// ─── Add Region Form ──────────────────────────────────────────────────────────
 
 function AddRegionForm({
   existingParents,
@@ -243,20 +629,32 @@ function AddRegionForm({
     e.preventDefault();
     const trimmedName = name.trim().toUpperCase();
     if (!trimmedName) return;
-    const resolvedParent = parent === "__custom__"
-      ? (customParent.trim().toUpperCase() || null)
-      : (parent || null);
+    const resolvedParent =
+      parent === "__custom__"
+        ? customParent.trim().toUpperCase() || null
+        : parent || null;
     onAdd(trimmedName, resolvedParent);
   }
 
   return (
-    <form onSubmit={handleSubmit} className="rounded-lg border border-border bg-card p-4 flex flex-col gap-3 max-w-sm">
+    <form
+      onSubmit={handleSubmit}
+      className="rounded-lg border border-border bg-card p-4 flex flex-col gap-3 max-w-sm"
+    >
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-bold">Add Region</h3>
-        <button type="button" onClick={onClose} className="text-xs text-muted-foreground hover:text-foreground">✕</button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-xs text-muted-foreground hover:text-foreground"
+        >
+          ✕
+        </button>
       </div>
       <div className="flex flex-col gap-1">
-        <label className="text-xs font-semibold text-muted-foreground">Region Name *</label>
+        <label className="text-xs font-semibold text-muted-foreground">
+          Region Name *
+        </label>
         <Input
           autoFocus
           placeholder="NEWREGION"
@@ -266,7 +664,9 @@ function AddRegionForm({
         />
       </div>
       <div className="flex flex-col gap-1">
-        <label className="text-xs font-semibold text-muted-foreground">Parent Group (optional)</label>
+        <label className="text-xs font-semibold text-muted-foreground">
+          Parent Group (optional)
+        </label>
         <select
           value={parent}
           onChange={(e) => setParent(e.target.value)}
@@ -274,7 +674,9 @@ function AddRegionForm({
         >
           <option value="">— none (top-level) —</option>
           {existingParents.map((p) => (
-            <option key={p} value={p}>{p}</option>
+            <option key={p} value={p}>
+              {p}
+            </option>
           ))}
           <option value="__custom__">Custom…</option>
         </select>
@@ -288,8 +690,17 @@ function AddRegionForm({
         />
       )}
       <div className="flex gap-2">
-        <Button type="submit" size="sm">Add</Button>
-        <Button type="button" size="sm" variant="outline" onClick={onClose}>Cancel</Button>
+        <Button type="submit" size="sm">
+          Add
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={onClose}
+        >
+          Cancel
+        </Button>
       </div>
     </form>
   );
@@ -301,12 +712,18 @@ export function CampaignTypeBuilder({
   campaignType,
   initialRegions,
   allLanguages,
+  allNameplates,
+  allTactics,
   userRole,
+  campaign,
 }: Props) {
   const router = useRouter();
   const isAdmin = userRole === "admin";
+  const isCampaignMode = campaign !== undefined;
 
-  // ── State ──────────────────────────────────────────────────────────────────
+  const orderedTactics = useMemo(() => orderTactics(allTactics), [allTactics]);
+
+  // ── Region state ───────────────────────────────────────────────────────────
   const [regions, setRegions] = useState<LocalRegion[]>(() =>
     initialRegions
       .sort((a, b) => a.sort_order - b.sort_order)
@@ -316,19 +733,45 @@ export function CampaignTypeBuilder({
         parent_region_name: r.parent_region_name,
         sort_order: r.sort_order,
         selectedLangIds: new Set(r.defaultLangIds),
+        tacticNameplateIds: new Map(
+          Object.entries(r.tacticNameplateIds).map(([tacticId, ids]) => [
+            tacticId,
+            new Set(ids),
+          ])
+        ),
       }))
   );
+
+  const [localNameplates, setLocalNameplates] =
+    useState<Nameplate[]>(allNameplates);
 
   const [selectedRegionName, setSelectedRegionName] = useState<string | null>(
     initialRegions[0]?.region_name ?? null
   );
+  const [selectedTacticId, setSelectedTacticId] = useState<string | null>(
+    orderedTactics[0]?.id ?? null
+  );
+
   const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
-  const [showAddRegion, setShowAddRegion] = useState(false);
+  // In campaign mode with no regions pre-configured, open the Add Region form automatically.
+  const [showAddRegion, setShowAddRegion] = useState(
+    () => isCampaignMode && initialRegions.length === 0 && userRole === "admin"
+  );
+  const [showQuickCreate, setShowQuickCreate] = useState(false);
+  const [showQuickCreateLang, setShowQuickCreateLang] = useState(false);
 
-  const selectedRegion = regions.find((r) => r.region_name === selectedRegionName) ?? null;
+  const [localLanguages, setLocalLanguages] = useState<Language[]>(allLanguages);
+
+  // ── Generate (campaign mode only) ────────────────────────────────────────
+  const [showGenerateDialog, setShowGenerateDialog] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
+
+  const selectedRegion =
+    regions.find((r) => r.region_name === selectedRegionName) ?? null;
 
   const existingParents = useMemo(() => {
     const parents = new Set<string>();
@@ -338,7 +781,24 @@ export function CampaignTypeBuilder({
     return Array.from(parents);
   }, [regions]);
 
+  const selectedTacticName =
+    orderedTactics.find((t) => t.id === selectedTacticId)?.name ?? "";
+  const isSocial = selectedTacticName === "Social";
+
+  // Current nameplate selection for (selectedRegion, selectedTactic)
+  const currentNpIds: Set<string> = useMemo(() => {
+    if (!selectedRegion || !selectedTacticId) return new Set();
+    return (
+      selectedRegion.tacticNameplateIds.get(selectedTacticId) ?? new Set()
+    );
+  }, [selectedRegion, selectedTacticId]);
+
   // ── Handlers ───────────────────────────────────────────────────────────────
+
+  function markDirty() {
+    setIsDirty(true);
+    setSaveSuccess(false);
+  }
 
   function handleLangMove(langId: string, to: "selected" | "available") {
     if (!selectedRegionName) return;
@@ -351,13 +811,31 @@ export function CampaignTypeBuilder({
         return { ...r, selectedLangIds: newIds };
       })
     );
-    setIsDirty(true);
-    setSaveSuccess(false);
+    markDirty();
+  }
+
+  function handleNpMove(npId: string, to: "selected" | "available") {
+    if (!selectedRegionName || !selectedTacticId) return;
+    setRegions((prev) =>
+      prev.map((r) => {
+        if (r.region_name !== selectedRegionName) return r;
+        const byTactic = new Map(r.tacticNameplateIds);
+        const cur = new Set(byTactic.get(selectedTacticId) ?? []);
+        if (to === "selected") cur.add(npId);
+        else cur.delete(npId);
+        byTactic.set(selectedTacticId, cur);
+        return { ...r, tacticNameplateIds: byTactic };
+      })
+    );
+    markDirty();
   }
 
   function handleAddRegion(name: string, parent: string | null) {
     if (regions.some((r) => r.region_name === name)) return;
-    const nextSort = regions.length > 0 ? Math.max(...regions.map((r) => r.sort_order)) + 1 : 1;
+    const nextSort =
+      regions.length > 0
+        ? Math.max(...regions.map((r) => r.sort_order)) + 1
+        : 1;
     setRegions((prev) => [
       ...prev,
       {
@@ -366,13 +844,85 @@ export function CampaignTypeBuilder({
         parent_region_name: parent,
         sort_order: nextSort,
         selectedLangIds: new Set(),
+        tacticNameplateIds: new Map(),
       },
     ]);
     setSelectedRegionName(name);
     setShowAddRegion(false);
-    setIsDirty(true);
-    setSaveSuccess(false);
+    markDirty();
   }
+
+  function handleNameplateCreated(np: Nameplate) {
+    setLocalNameplates((prev) => [...prev, np]);
+    handleNpMove(np.id, "selected");
+    setShowQuickCreate(false);
+  }
+
+  function handleLanguageCreated(lang: Language) {
+    setLocalLanguages((prev) => [...prev, lang]);
+    handleLangMove(lang.id, "selected");
+    setShowQuickCreateLang(false);
+  }
+
+  // ── Summary metrics ────────────────────────────────────────────────────────
+
+  const totalSubRegions = regions.filter((r) => r.parent_region_name !== null).length;
+  const topLevelRegionCount = regions.filter((r) => r.parent_region_name === null).length;
+
+  // Estimated tracker items = sum over all (region × tactic) of (nameplates × languages)
+  const { configuredTacticCount, estimatedTrackerItems } = useMemo(() => {
+    let tacticCount = 0;
+    let items = 0;
+    for (const region of regions) {
+      const langCount = region.selectedLangIds.size;
+      for (const [, npSet] of region.tacticNameplateIds) {
+        if (npSet.size > 0) {
+          tacticCount += 1;
+          items += npSet.size * langCount;
+        }
+      }
+    }
+    return { configuredTacticCount: tacticCount, estimatedTrackerItems: items };
+  }, [regions]);
+
+  // ── Generate ───────────────────────────────────────────────────────────────
+
+  const handleGenerate = useCallback(async () => {
+    if (!campaign) return;
+    setGenerateError(null);
+    setIsGenerating(true);
+
+    try {
+      const nodes: { region: string; tacticId: string; languageIds: string[]; nameplateIds: string[] }[] = [];
+      for (const region of regions) {
+        for (const tactic of orderedTactics) {
+          const npSet = region.tacticNameplateIds.get(tactic.id) ?? new Set<string>();
+          if (npSet.size === 0) continue;
+          nodes.push({
+            region: region.region_name,
+            tacticId: tactic.id,
+            languageIds: Array.from(region.selectedLangIds),
+            nameplateIds: Array.from(npSet),
+          });
+        }
+      }
+
+      const result = await generateCampaignStructures(campaign.id, nodes);
+
+      if (!result.ok) {
+        setGenerateError(result.error);
+        setShowGenerateDialog(false);
+        return;
+      }
+
+      setShowGenerateDialog(false);
+      router.push(`/campaigns/${campaign.id}`);
+    } catch {
+      setGenerateError("Generation failed. Please try again.");
+    } finally {
+      setIsGenerating(false);
+    }
+  }, [campaign, regions, orderedTactics, router]);
 
   // ── Save ───────────────────────────────────────────────────────────────────
 
@@ -380,92 +930,129 @@ export function CampaignTypeBuilder({
     setSaveError(null);
     setIsSaving(true);
 
-    const supabase = createClient();
-
-    try {
-      for (const region of regions) {
-        let regionId = region.dbId;
-
-        // Insert new region if needed
-        if (!regionId) {
-          const { data: newRegion, error: regionErr } = await supabase
-            .from("campaign_type_regions")
-            .insert({
-              campaign_type_id: campaignType.id,
-              region_name: region.region_name,
-              parent_region_name: region.parent_region_name,
-              sort_order: region.sort_order,
-            })
-            .select()
-            .single();
-
-          if (regionErr || !newRegion) {
-            throw new Error(`Region insert failed (${region.region_name}): ${regionErr?.message}`);
-          }
-          regionId = newRegion.id;
-
-          // Update local state with dbId
-          setRegions((prev) =>
-            prev.map((r) =>
-              r.region_name === region.region_name ? { ...r, dbId: regionId } : r
-            )
-          );
-        }
-
-        // Replace language selections: delete then insert
-        await supabase
-          .from("campaign_type_region_languages")
-          .delete()
-          .eq("campaign_type_region_id", regionId);
-
-        if (region.selectedLangIds.size > 0) {
-          const { error: langErr } = await supabase
-            .from("campaign_type_region_languages")
-            .insert(
-              Array.from(region.selectedLangIds).map((langId) => ({
-                campaign_type_region_id: regionId,
-                language_id: langId,
-              }))
-            );
-          if (langErr) throw new Error(`Language save failed (${region.region_name}): ${langErr.message}`);
-        }
+    const payload: TemplateRegionInput[] = regions.map((r) => {
+      const tacticNameplates: { tacticId: string; nameplateIds: string[] }[] =
+        [];
+      for (const [tacticId, npIds] of r.tacticNameplateIds) {
+        tacticNameplates.push({
+          tacticId,
+          nameplateIds: Array.from(npIds),
+        });
       }
+      return {
+        region_name: r.region_name,
+        parent_region_name: r.parent_region_name,
+        sort_order: r.sort_order,
+        languageIds: Array.from(r.selectedLangIds),
+        tacticNameplates,
+      };
+    });
 
-      setIsDirty(false);
-      setSaveSuccess(true);
-      router.refresh();
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Unknown error");
-    } finally {
-      setIsSaving(false);
+    const result = await saveCampaignTypeTemplate(campaignType.id, payload);
+
+    setIsSaving(false);
+
+    if (!result.ok) {
+      setSaveError(result.error);
+      return;
     }
+
+    setIsDirty(false);
+    setSaveSuccess(true);
+    router.refresh();
   }
+
+  // Campaign-mode status badge helpers
+  const isGenerated = isCampaignMode && (campaign?.structureCount ?? 0) > 0;
+  const statusLabel = !isCampaignMode
+    ? null
+    : campaign?.status === "archived"
+    ? "Archived"
+    : isGenerated
+    ? "Generated"
+    : "Draft";
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      {/* Header */}
-      <div className="shrink-0 border-b border-border bg-card px-6 py-4 flex items-center justify-between">
-        <div className="flex flex-col gap-0.5">
-          <div className="flex items-center gap-3">
-            <h1 className="text-base font-bold text-foreground">{campaignType.name}</h1>
-            <span className="text-xs text-muted-foreground">Campaign Type Template</span>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Configure default language selections for each region.
-          </p>
+      {/* ── Header ─────────────────────────────────────────────────────── */}
+      <div className="shrink-0 border-b border-border bg-card px-6 py-4 flex items-center justify-between gap-4">
+        <div className="flex flex-col gap-0.5 min-w-0">
+          {isCampaignMode ? (
+            /* Campaign Workspace header */
+            <>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-base font-bold text-foreground truncate">
+                  {campaign!.name}
+                </h1>
+                <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  {campaign!.campaign_type}
+                </span>
+                {statusLabel && (
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                      statusLabel === "Generated"
+                        ? "bg-foreground/10 text-foreground"
+                        : statusLabel === "Archived"
+                        ? "border border-border text-muted-foreground"
+                        : "border border-border text-muted-foreground"
+                    )}
+                  >
+                    {statusLabel}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Configure regions, nameplates and languages, then generate the campaign.
+              </p>
+            </>
+          ) : (
+            /* Template-only header */
+            <>
+              <div className="flex items-center gap-3">
+                <h1 className="text-base font-bold text-foreground">
+                  {campaignType.name}
+                </h1>
+                <span className="text-xs text-muted-foreground">
+                  Campaign Type Template
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Configure default nameplates and languages per region and tactic.
+              </p>
+            </>
+          )}
         </div>
-        <div className="flex items-center gap-3">
-          {isDirty && <span className="text-xs text-muted-foreground italic">Unsaved changes</span>}
-          {saveSuccess && !isDirty && <span className="text-xs text-muted-foreground">✓ Saved</span>}
+
+        <div className="flex items-center gap-3 shrink-0">
+          {isDirty && (
+            <span className="text-xs text-muted-foreground italic">
+              Unsaved changes
+            </span>
+          )}
+          {saveSuccess && !isDirty && (
+            <span className="text-xs text-muted-foreground">✓ Saved</span>
+          )}
           {isAdmin && (
             <Button
+              variant="outline"
               onClick={handleSave}
               disabled={isSaving || !isDirty}
               size="sm"
             >
-              {isSaving ? "Saving…" : "Save Template"}
+              {isSaving ? "Saving…" : isCampaignMode ? "Save Configuration" : "Save Template"}
+            </Button>
+          )}
+          {isCampaignMode && isAdmin && (
+            <Button
+              onClick={() => setShowGenerateDialog(true)}
+              disabled={regions.length === 0 || isGenerating}
+              size="sm"
+              className="bg-primary text-primary-foreground hover:bg-primary/90 font-bold"
+            >
+              {isGenerating ? "Generating…" : "Generate Campaign"}
             </Button>
           )}
         </div>
@@ -476,15 +1063,23 @@ export function CampaignTypeBuilder({
           <p className="text-xs text-destructive">{saveError}</p>
         </div>
       )}
+      {generateError && (
+        <div className="shrink-0 bg-destructive/10 border-b border-destructive/20 px-6 py-2">
+          <p className="text-xs text-destructive">{generateError}</p>
+        </div>
+      )}
 
       {/* Body */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Sidebar */}
+        {/* Region Sidebar */}
         <BuilderSidebar
           typeName={campaignType.name}
           regions={regions}
           selectedName={selectedRegionName}
-          onSelect={setSelectedRegionName}
+          onSelect={(name) => {
+            setSelectedRegionName(name);
+            setShowQuickCreate(false);
+          }}
         />
 
         {/* Workspace */}
@@ -514,86 +1109,333 @@ export function CampaignTypeBuilder({
             <>
               {/* Breadcrumb */}
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <span className="font-semibold text-foreground">{campaignType.name}</span>
+                <span className="font-semibold text-foreground">
+                  {campaignType.name}
+                </span>
                 {selectedRegion.parent_region_name && (
                   <>
                     <span>›</span>
-                    <span className="font-semibold text-foreground">{selectedRegion.parent_region_name}</span>
+                    <span className="font-semibold text-foreground">
+                      {selectedRegion.parent_region_name}
+                    </span>
                   </>
                 )}
                 <span>›</span>
-                <span className="font-semibold text-foreground">{selectedRegion.region_name}</span>
-              </div>
-
-              {/* Info callout */}
-              <div className="rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
-                <strong className="text-foreground">Template Editor</strong> — set the default languages for this region.
-                {" "}These become the starting point when a campaign of type{" "}
-                <strong className="text-foreground">{campaignType.name}</strong> is created.
-                {" "}To configure tactics and nameplates for a specific campaign, open that campaign and click{" "}
-                <strong className="text-foreground">Builder V2</strong>.
-              </div>
-
-              {/* Language DnD */}
-              <div className="flex flex-col gap-2">
-                <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
-                  Default Languages
-                </h3>
-                {isAdmin ? (
-                  <LangPanel
-                    allLanguages={allLanguages}
-                    selectedIds={selectedRegion.selectedLangIds}
-                    onMove={handleLangMove}
-                  />
-                ) : (
-                  <div className="flex flex-wrap gap-1.5">
-                    {allLanguages
-                      .filter((l) => selectedRegion.selectedLangIds.has(l.id))
-                      .map((l) => (
-                        <span
-                          key={l.id}
-                          className="inline-flex items-center rounded bg-foreground px-3 py-1.5 text-xs font-bold text-background"
-                        >
-                          {l.code}
-                        </span>
-                      ))}
-                    {selectedRegion.selectedLangIds.size === 0 && (
-                      <p className="text-xs text-muted-foreground italic">No languages configured.</p>
-                    )}
-                  </div>
+                <span className="font-semibold text-foreground">
+                  {selectedRegion.region_name}
+                </span>
+                {selectedTacticId && (
+                  <>
+                    <span>›</span>
+                    <span className="font-semibold text-foreground">
+                      {selectedTacticName}
+                    </span>
+                  </>
                 )}
               </div>
 
-              {/* Per-region count */}
-              <div className="rounded-lg border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-                Default languages:{" "}
-                <strong className="text-foreground">{selectedRegion.selectedLangIds.size}</strong>
-              </div>
+              {/* Tactic tabs */}
+              {orderedTactics.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {orderedTactics.map((t) => {
+                    const hasNps =
+                      (
+                        selectedRegion.tacticNameplateIds.get(t.id)?.size ?? 0
+                      ) > 0;
+                    const active = t.id === selectedTacticId;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setSelectedTacticId(t.id);
+                          setShowQuickCreate(false);
+                        }}
+                        className={cn(
+                          "flex items-center gap-1.5 rounded px-4 py-1.5 text-sm font-semibold transition-colors",
+                          active
+                            ? "bg-primary text-primary-foreground"
+                            : "border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+                        )}
+                      >
+                        {t.name}
+                        {hasNps && (
+                          <span
+                            className={cn(
+                              "h-1.5 w-1.5 rounded-full",
+                              active
+                                ? "bg-primary-foreground"
+                                : "bg-foreground"
+                            )}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="rounded-lg border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
+                  No tactics found. Add tactics to the library first.
+                </div>
+              )}
+
+              {selectedTacticId && (
+                <div className="flex flex-col gap-6">
+                  {/* Info callout */}
+                  {!isCampaignMode && (
+                    <div className="rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
+                      <strong className="text-foreground">Template Editor</strong>{" "}
+                      — set the default nameplates and languages for{" "}
+                      <strong className="text-foreground">
+                        {selectedRegion.region_name}
+                      </strong>{" "}
+                      /{" "}
+                      <strong className="text-foreground">
+                        {selectedTacticName}
+                      </strong>
+                      . These become the starting point every time a{" "}
+                      <strong className="text-foreground">
+                        {campaignType.name}
+                      </strong>{" "}
+                      campaign is built in the Structure Builder.
+                    </div>
+                  )}
+
+                  {/* Nameplates */}
+                  <div className="flex flex-col gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
+                      Default Nameplates
+                    </h3>
+                    {isAdmin ? (
+                      <>
+                        {showQuickCreate ? (
+                          <QuickCreateNameplate
+                            onCreated={handleNameplateCreated}
+                            onClose={() => setShowQuickCreate(false)}
+                          />
+                        ) : (
+                          <>
+                            <NameplatePanel
+                              allNameplates={localNameplates}
+                              selectedIds={currentNpIds}
+                              isSocial={isSocial}
+                              onMove={handleNpMove}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowQuickCreate(true)}
+                              className="self-start text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground transition-colors"
+                            >
+                              + New Nameplate
+                            </button>
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {localNameplates
+                          .filter((n) => currentNpIds.has(n.id))
+                          .map((n) => (
+                            <span
+                              key={n.id}
+                              className="inline-flex items-center rounded bg-foreground px-3 py-1.5 text-xs font-bold text-background"
+                            >
+                              {n.audience ? `${n.name} [${n.audience}]` : n.name}
+                            </span>
+                          ))}
+                        {currentNpIds.size === 0 && (
+                          <p className="text-xs text-muted-foreground italic">
+                            No nameplates configured.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="border-t border-border" />
+
+                  {/* Languages */}
+                  <div className="flex flex-col gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
+                      Default Languages
+                    </h3>
+                    {isAdmin ? (
+                      <LangPanel
+                        allLanguages={localLanguages}
+                        selectedIds={selectedRegion.selectedLangIds}
+                        onMove={handleLangMove}
+                        onCreated={handleLanguageCreated}
+                        showCreate={showQuickCreateLang}
+                        onToggleCreate={() => setShowQuickCreateLang((v) => !v)}
+                      />
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {localLanguages
+                          .filter((l) =>
+                            selectedRegion.selectedLangIds.has(l.id)
+                          )
+                          .map((l) => (
+                            <span
+                              key={l.id}
+                              className="inline-flex items-center rounded bg-foreground px-3 py-1.5 text-xs font-bold text-background"
+                            >
+                              {l.code}
+                            </span>
+                          ))}
+                        {selectedRegion.selectedLangIds.size === 0 && (
+                          <p className="text-xs text-muted-foreground italic">
+                            No languages configured.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Per-node summary */}
+                  <div className="rounded-lg border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground flex gap-6">
+                    <span>
+                      Default nameplates:{" "}
+                      <strong className="text-foreground">
+                        {currentNpIds.size}
+                      </strong>
+                    </span>
+                    <span>
+                      Default languages:{" "}
+                      <strong className="text-foreground">
+                        {selectedRegion.selectedLangIds.size}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+              )}
             </>
           ) : (
-            <div className="flex items-center justify-center flex-1 text-sm text-muted-foreground">
-              {regions.length === 0
-                ? "Add regions to begin configuring this template."
-                : "Select a region from the sidebar."}
+            <div className="flex flex-col items-center justify-center flex-1 gap-5 p-12 text-center">
+              {regions.length === 0 ? (
+                isCampaignMode ? (
+                  /* Campaign mode: rich onboarding */
+                  <>
+                    <div className="flex flex-col gap-2">
+                      <p className="text-sm font-semibold text-foreground">
+                        No campaign structure configured yet.
+                      </p>
+                      <p className="text-xs text-muted-foreground max-w-xs">
+                        Start by adding your first Region. You can configure Sub
+                        Regions, Tactics, Nameplates, and Languages for each one.
+                      </p>
+                    </div>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddRegion(true)}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted transition-colors"
+                      >
+                        + Add Region
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Add regions to begin configuring this template.
+                  </p>
+                )
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Select a region from the sidebar to configure it.
+                </p>
+              )}
             </div>
           )}
         </div>
       </div>
 
       {/* Bottom summary bar */}
-      <div className="shrink-0 border-t border-border bg-card px-6 py-3 flex items-center gap-8 text-sm">
-        {(
-          [
-            ["Regions", regions.length],
-            ["Total Default Languages", regions.reduce((s, r) => s + r.selectedLangIds.size, 0)],
-          ] as [string, number][]
+      <div className="shrink-0 border-t border-border bg-card px-6 py-3 flex flex-wrap items-center gap-x-8 gap-y-1">
+        {(isCampaignMode
+          ? [
+              ["Regions", topLevelRegionCount],
+              ["Sub Regions", totalSubRegions],
+              ["Configured Tactics", configuredTacticCount],
+              ["Est. Tracker Items", estimatedTrackerItems],
+            ]
+          : [
+              ["Regions", regions.length],
+              [
+                "Default Languages",
+                regions.reduce((s, r) => s + r.selectedLangIds.size, 0),
+              ],
+              [
+                "Default Nameplates",
+                regions.reduce((s, r) => {
+                  let total = 0;
+                  for (const npSet of r.tacticNameplateIds.values()) total += npSet.size;
+                  return s + total;
+                }, 0),
+              ],
+            ]
         ).map(([label, val]) => (
-          <div key={label} className="flex flex-col gap-0.5">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">{label}</span>
+          <div key={label as string} className="flex flex-col gap-0.5">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+              {label}
+            </span>
             <span className="font-bold text-foreground tabular-nums">{val}</span>
           </div>
         ))}
       </div>
+
+      {/* ── Generate Campaign confirmation dialog ───────────────────────── */}
+      {isCampaignMode && (
+        <Dialog open={showGenerateDialog} onOpenChange={setShowGenerateDialog}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Generate Campaign</DialogTitle>
+              <DialogDescription>
+                This will create all campaign structures and tracker items based on
+                the current configuration. You can re-generate at any time to add
+                new structures.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-muted/30 p-4 text-sm">
+              {[
+                ["Campaign", campaign!.name],
+                ["Type", campaign!.campaign_type],
+                ["Regions", String(topLevelRegionCount)],
+                ["Sub Regions", String(totalSubRegions)],
+                ["Configured Tactics", String(configuredTacticCount)],
+                ["Estimated Tracker Items", String(estimatedTrackerItems)],
+              ].map(([label, val]) => (
+                <div key={label} className="flex flex-col gap-0.5">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                    {label}
+                  </span>
+                  <span className="font-semibold text-foreground">{val}</span>
+                </div>
+              ))}
+            </div>
+
+            {generateError && (
+              <p className="text-xs text-destructive">{generateError}</p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                variant="outline"
+                onClick={() => setShowGenerateDialog(false)}
+                disabled={isGenerating}
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleGenerate}
+                disabled={isGenerating || configuredTacticCount === 0}
+                className="bg-primary text-primary-foreground hover:bg-primary/90 font-bold"
+              >
+                {isGenerating ? "Generating…" : "Generate"}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

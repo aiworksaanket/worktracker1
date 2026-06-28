@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
-import { createClient } from "@/lib/supabase/client";
+import { createCampaignType } from "@/app/(protected)/campaign-types/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -17,42 +17,35 @@ import {
 
 /**
  * "Create Campaign Type" button + dialog (admin only).
- * On success, navigates to the Campaign Type Builder for the new type.
+ *
+ * Submits through the `createCampaignType` Server Action, which re-verifies
+ * admin authorization on the server. On success, navigates to the Campaign
+ * Type Builder for the new type.
  */
 export function CreateCampaignTypeForm() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [isPending, startTransition] = useTransition();
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     const trimmed = name.trim().toUpperCase();
     if (!trimmed) return setError("Campaign type name is required.");
 
-    setLoading(true);
-    const supabase = createClient();
-    const { data, error: insertError } = await supabase
-      .from("campaign_types")
-      .insert({ name: trimmed })
-      .select()
-      .single();
-
-    if (insertError) {
-      setError(
-        insertError.code === "23505"
-          ? `"${trimmed}" already exists.`
-          : insertError.message
-      );
-      setLoading(false);
-      return;
-    }
-
-    setOpen(false);
-    setName("");
-    router.push(`/campaign-types/${data.id}`);
+    startTransition(async () => {
+      const result = await createCampaignType(trimmed);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setOpen(false);
+      setName("");
+      // Stay on Campaign Builder and refresh so the new type folder appears.
+      router.refresh();
+    });
   }
 
   return (
@@ -64,8 +57,8 @@ export function CreateCampaignTypeForm() {
         <DialogHeader>
           <DialogTitle>Create Campaign Type</DialogTitle>
           <DialogDescription>
-            Add a new campaign type (e.g., ITTT, Newcomer, MAF). You will be
-            taken to the template builder after creation.
+            Add a new campaign type (e.g., ITTT, Newcomer, MAF). Once created,
+            create a campaign of this type to configure its template.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -77,8 +70,8 @@ export function CreateCampaignTypeForm() {
             className="uppercase"
           />
           {error && <p className="text-sm text-destructive">{error}</p>}
-          <Button type="submit" disabled={loading}>
-            {loading ? "Creating…" : "Create & Open Builder"}
+          <Button type="submit" disabled={isPending}>
+            {isPending ? "Creating…" : "Create & Open Builder"}
           </Button>
         </form>
       </DialogContent>

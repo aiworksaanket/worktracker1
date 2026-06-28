@@ -12,10 +12,14 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { createClient } from "@/lib/supabase/client";
 import {
-  getTemplate,
+  generateCampaignStructures,
+  quickCreateNameplate,
+  type GenerateNodeInput,
+} from "@/app/(protected)/campaigns/actions";
+import {
   groupRegionsByParent,
+  orderTactics,
   type RegionNode,
 } from "@/lib/campaign-templates";
 import type { Campaign, Language, Nameplate, Tactic } from "@/types/database";
@@ -49,11 +53,16 @@ type ExistingStructure = {
   nameplateIds: string[];
 };
 
-/** DB-backed template region (overrides in-code template when provided). */
-type DbTemplateRegion = {
+/**
+ * Resolved template region (server resolves DB-first with in-code fallback;
+ * the builder is purely props-driven and no longer knows about the fallback).
+ */
+type TemplateRegion = {
   region: string;
   parent: string | null;
   defaultLangIds: string[];
+  /** tacticId → default nameplate IDs from the template. Empty for fallback types. */
+  defaultNameplateIdsByTactic: Record<string, string[]>;
 };
 
 type Props = {
@@ -63,8 +72,8 @@ type Props = {
   allNameplates: Nameplate[];
   userRole: "admin" | "team";
   existingStructures: ExistingStructure[];
-  /** When provided, uses DB-stored template regions instead of in-code fallback. */
-  dbTemplateRegions?: DbTemplateRegion[];
+  /** Template regions resolved on the server (DB source of truth). */
+  templateRegions: TemplateRegion[];
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -74,35 +83,13 @@ function nodeKey(region: string, tacticId: string): string {
 }
 
 function buildInitialConfigs(
-  campaignType: string,
   tactics: Tactic[],
-  allLanguages: Language[],
   existingStructures: ExistingStructure[],
-  dbTemplateRegions?: DbTemplateRegion[]
+  templateRegions: TemplateRegion[]
 ): ConfigMap {
   const map: ConfigMap = new Map();
 
-  // Prefer DB-backed template; fall back to in-code template.
-  let regionNodes: { region: string; defaultLangIds: string[] }[];
-
-  if (dbTemplateRegions && dbTemplateRegions.length > 0) {
-    regionNodes = dbTemplateRegions.map((r) => ({
-      region: r.region,
-      defaultLangIds: r.defaultLangIds,
-    }));
-  } else {
-    const template = getTemplate(campaignType);
-    if (!template) return map;
-    const langCodeToId = new Map(allLanguages.map((l) => [l.code, l.id]));
-    regionNodes = template.regions.map((r) => ({
-      region: r.region,
-      defaultLangIds: r.defaultLanguageCodes
-        .map((code) => langCodeToId.get(code))
-        .filter((id): id is string => id !== undefined),
-    }));
-  }
-
-  for (const regionNode of regionNodes) {
+  for (const regionNode of templateRegions) {
     for (const tactic of tactics) {
       const key = nodeKey(regionNode.region, tactic.id);
 
@@ -110,15 +97,33 @@ function buildInitialConfigs(
         (s) => s.region_name === regionNode.region && s.tactic_id === tactic.id
       );
 
+      // Template defaults for this (region, tactic) pair.
+      const defaultNpIds =
+        regionNode.defaultNameplateIdsByTactic[tactic.id] ?? [];
+
       if (existing) {
+        // Use saved selections; fall back to template defaults for any field
+        // that is empty. This handles two legitimate cases:
+        //   1. Structures were seeded via SQL before nameplates were configured
+        //      in the template (existing rows have 0 nameplates).
+        //   2. The template was updated after the last generation run and the
+        //      new nameplates have not been generated yet.
+        // If the user deliberately cleared all nameplates/languages, they will
+        // see the template defaults re-applied and can remove them again before
+        // clicking Generate.
         map.set(key, {
-          langIds: new Set(existing.langIds),
-          nameplateIds: new Set(existing.nameplateIds),
+          langIds: new Set(
+            existing.langIds.length > 0 ? existing.langIds : regionNode.defaultLangIds
+          ),
+          nameplateIds: new Set(
+            existing.nameplateIds.length > 0 ? existing.nameplateIds : defaultNpIds
+          ),
         });
       } else {
+        // No existing structure — pre-populate from template defaults.
         map.set(key, {
           langIds: new Set(regionNode.defaultLangIds),
-          nameplateIds: new Set(),
+          nameplateIds: new Set(defaultNpIds),
         });
       }
     }
@@ -460,27 +465,18 @@ function QuickCreateNameplate({
     if (!trimmedName) return setError("Name is required.");
 
     setSaving(true);
-    const supabase = createClient();
-    const { data, error: insertError } = await supabase
-      .from("nameplates")
-      .insert({
-        name: trimmedName,
-        category: category || null,
-        audience: audience || null,
-      })
-      .select()
-      .single();
-
+    const result = await quickCreateNameplate({
+      name: trimmedName,
+      category: category || null,
+      audience: audience || null,
+    });
     setSaving(false);
-    if (insertError) {
-      setError(
-        insertError.code === "23505"
-          ? "A nameplate with this name already exists."
-          : insertError.message
-      );
+
+    if (!result.ok) {
+      setError(result.error);
       return;
     }
-    onCreated(data as Nameplate);
+    onCreated(result.nameplate);
   }
 
   return (
@@ -624,16 +620,7 @@ function BuilderWorkspace({
 
   const isSocial = selectedTacticName === "Social";
 
-  const template = getTemplate(campaignType);
-  const templateTacticNames = new Set(template?.tacticNames ?? []);
-  const orderedTactics = useMemo(() => {
-    const order = template?.tacticNames ?? [];
-    const indexed = new Map(order.map((n, i) => [n, i]));
-    return [...tactics].sort(
-      (a, b) =>
-        (indexed.get(a.name) ?? 99) - (indexed.get(b.name) ?? 99)
-    );
-  }, [tactics, template]);
+  const orderedTactics = useMemo(() => orderTactics(tactics), [tactics]);
 
   if (!selectedRegion) {
     return (
@@ -900,27 +887,35 @@ function PreviewBar({
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export function StructureBuilderV2(props: Props) {
-  const { campaign, tactics, allLanguages, allNameplates, userRole, existingStructures } = props;
+  const {
+    campaign,
+    tactics,
+    allLanguages,
+    allNameplates,
+    userRole,
+    existingStructures,
+    templateRegions,
+  } = props;
   const router = useRouter();
 
-  const template = getTemplate(campaign.campaign_type);
-  const regions: RegionNode[] = props.dbTemplateRegions && props.dbTemplateRegions.length > 0
-    ? props.dbTemplateRegions.map((r) => ({
-        region: r.region,
-        parent: r.parent,
-        defaultLanguageCodes: [],
-      }))
-    : template?.regions ?? [];
+  const regions: RegionNode[] = templateRegions.map((r) => ({
+    region: r.region,
+    parent: r.parent,
+    defaultLanguageCodes: [],
+  }));
+
+  // A campaign is considered "ungenerated" when it has never been through
+  // generateCampaignStructures successfully. The signal: no existing structure
+  // has any nameplates saved in campaign_structure_nameplates. This covers both
+  // brand-new campaigns (0 structures) and SQL-seeded campaigns whose structures
+  // were created without nameplates (like ITTT before template config).
+  const isUngenerated =
+    existingStructures.length === 0 ||
+    existingStructures.every((s) => s.nameplateIds.length === 0);
 
   // ── State ──────────────────────────────────────────────────────────────────
   const [configs, setConfigs] = useState<ConfigMap>(() =>
-    buildInitialConfigs(
-      campaign.campaign_type,
-      tactics,
-      allLanguages,
-      existingStructures,
-      props.dbTemplateRegions
-    )
+    buildInitialConfigs(tactics, existingStructures, templateRegions)
   );
 
   const [selectedRegion, setSelectedRegion] = useState<string | null>(
@@ -1001,102 +996,31 @@ export function StructureBuilderV2(props: Props) {
     setGenerateError(null);
     setIsGenerating(true);
 
-    const supabase = createClient();
-
     try {
+      const nodes: GenerateNodeInput[] = [];
       for (const [key, cfg] of configs) {
         if (cfg.nameplateIds.size === 0) continue;
-
         const [region, tacticId] = key.split("__");
+        nodes.push({
+          region,
+          tacticId,
+          languageIds: Array.from(cfg.langIds),
+          nameplateIds: Array.from(cfg.nameplateIds),
+        });
+      }
 
-        // 1. Upsert structure
-        const { data: structure, error: structErr } = await supabase
-          .from("campaign_structures")
-          .upsert(
-            {
-              campaign_id: campaign.id,
-              tactic_id: tacticId,
-              region_name: region,
-            },
-            { onConflict: "campaign_id,tactic_id,region_name", ignoreDuplicates: false }
-          )
-          .select()
-          .single();
+      const result = await generateCampaignStructures(campaign.id, nodes);
 
-        if (structErr || !structure) {
-          throw new Error(
-            `Structure upsert failed (${region}/${tacticId}): ${structErr?.message}`
-          );
-        }
-
-        const structureId: string = structure.id;
-
-        // 2. Replace languages: delete old, insert new
-        await supabase
-          .from("campaign_structure_languages")
-          .delete()
-          .eq("campaign_structure_id", structureId);
-
-        if (cfg.langIds.size > 0) {
-          const { error: langErr } = await supabase
-            .from("campaign_structure_languages")
-            .insert(
-              Array.from(cfg.langIds).map((lid) => ({
-                campaign_structure_id: structureId,
-                language_id: lid,
-              }))
-            );
-          if (langErr)
-            throw new Error(`Language insert failed: ${langErr.message}`);
-        }
-
-        // 3. Replace nameplates: delete old, insert new
-        await supabase
-          .from("campaign_structure_nameplates")
-          .delete()
-          .eq("campaign_structure_id", structureId);
-
-        const { error: npErr } = await supabase
-          .from("campaign_structure_nameplates")
-          .insert(
-            Array.from(cfg.nameplateIds).map((nid) => ({
-              campaign_structure_id: structureId,
-              nameplate_id: nid,
-            }))
-          );
-        if (npErr)
-          throw new Error(`Nameplate insert failed: ${npErr.message}`);
-
-        // 4. Insert tracker items — upsert to avoid duplicates, preserve status
-        const trackerRows = Array.from(cfg.nameplateIds).flatMap((npId) =>
-          Array.from(cfg.langIds).map((langId) => ({
-            campaign_structure_id: structureId,
-            campaign_id: campaign.id,
-            nameplate_id: npId,
-            language_id: langId,
-            status: "pending" as const,
-          }))
-        );
-
-        if (trackerRows.length > 0) {
-          const { error: trackerErr } = await supabase
-            .from("campaign_tracker_items")
-            .upsert(trackerRows, {
-              onConflict: "campaign_id,nameplate_id,language_id",
-              ignoreDuplicates: true,
-            });
-          if (trackerErr)
-            throw new Error(
-              `Tracker item insert failed: ${trackerErr.message}`
-            );
-        }
+      if (!result.ok) {
+        setGenerateError(result.error);
+        return;
       }
 
       setGenerateSuccess(true);
       setIsDirty(false);
       router.push(`/campaigns/${campaign.id}`);
-    } catch (err) {
-      setGenerateError(err instanceof Error ? err.message : "Unknown error");
+    } catch {
+      setGenerateError("Generation failed. Please try again.");
     } finally {
       setIsGenerating(false);
     }
@@ -1116,26 +1040,23 @@ export function StructureBuilderV2(props: Props) {
           <strong>{campaign.campaign_type}</strong>.
         </p>
         <p className="text-xs text-muted-foreground text-center max-w-sm">
-          Go to{" "}
-          <strong>Campaign Types</strong> and configure the template for this
-          type, then return here.
+          Open this campaign in Campaign Builder to configure the template and
+          generate structures.
         </p>
         <div className="flex gap-2">
           <Button
-            variant="outline"
             size="sm"
-            onClick={() => router.push("/campaign-types")}
+            onClick={() => router.push(`/campaign-builder/${campaign.id}`)}
+            className="bg-primary text-primary-foreground hover:bg-primary/90"
           >
-            Manage Campaign Types
+            Open Campaign Builder
           </Button>
           <Button
             variant="outline"
             size="sm"
-            onClick={() =>
-              router.push(`/campaigns/${campaign.id}/structure`)
-            }
+            onClick={() => router.push(`/campaigns/${campaign.id}`)}
           >
-            Classic Builder
+            Back to Campaign
           </Button>
         </div>
       </div>
@@ -1173,6 +1094,28 @@ export function StructureBuilderV2(props: Props) {
           </span>
         )}
       </div>
+
+      {/* ── Ungenerated banner ───────────────────────────────────────────────── */}
+      {isUngenerated && canGenerate && (
+        <div className="shrink-0 border-b border-border bg-muted/40 px-6 py-3 flex items-center justify-between gap-4">
+          <div className="flex flex-col gap-0.5">
+            <p className="text-sm font-semibold text-foreground">
+              This campaign has not been generated yet.
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Review or adjust the template configuration below, then click
+              Generate Campaign to create structures and tracker items.
+            </p>
+          </div>
+          <Button
+            onClick={handleGenerate}
+            disabled={isGenerating}
+            className="shrink-0 bg-primary text-primary-foreground hover:bg-primary/90 font-bold"
+          >
+            {isGenerating ? "Generating…" : "Generate Campaign"}
+          </Button>
+        </div>
+      )}
 
       {/* ── Body: sidebar + workspace ────────────────────────────────────────── */}
       <div className="flex flex-1 overflow-hidden">
