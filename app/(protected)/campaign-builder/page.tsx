@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { CreateCampaignModal } from "@/components/create-campaign-modal";
 import { CampaignTypeRowActions } from "@/components/campaign-type-row-actions";
+import { CampaignRowActions } from "@/components/campaign-row-actions";
 import { CreateCampaignTypeForm } from "@/components/create-campaign-type-form";
 import type { Campaign, CampaignStatus, CampaignType } from "@/types/database";
 
@@ -98,29 +99,26 @@ export default async function CampaignBuilderPage() {
   const hasAnything = groups.length > 0 || orphanEntries.length > 0;
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* ── Sticky top bar ───────────────────────────────────────────────── */}
-      <header className="sticky top-0 z-10 h-16 border-b border-border bg-card/80 backdrop-blur-md flex items-center justify-between px-8">
-        <h2 className="text-lg font-bold text-foreground">Campaign Builder</h2>
-        {isAdmin && (
+    <main className="mx-auto flex w-full max-w-[1100px] flex-col gap-8 px-8 pb-8 pt-6">
+      {isAdmin && (
+        <div className="flex items-center justify-end">
           <CreateCampaignModal
             campaigns={campaigns}
             campaignTypes={campaignTypes.filter((t) => t.active)}
           />
-        )}
-      </header>
+        </div>
+      )}
 
-      <main className="mx-auto max-w-[1440px] px-8 py-8 flex flex-col gap-10">
         {/* ── Empty state ────────────────────────────────────────────────── */}
         {!hasAnything && (
-          <div className="rounded-lg border border-border bg-card p-10 text-center flex flex-col items-center gap-4">
+          <div className="flex flex-col items-center gap-4 rounded-lg border border-border bg-card p-10 text-center">
             <p className="text-sm font-semibold text-foreground">No campaigns yet.</p>
-            <p className="text-sm text-muted-foreground max-w-sm">
+            <p className="max-w-sm text-sm text-muted-foreground">
               Create a campaign type to define the template, then create a campaign to
               start tracking work.
             </p>
             {isAdmin && (
-              <div className="flex items-center gap-2 mt-2">
+              <div className="mt-2 flex items-center gap-2">
                 <CreateCampaignTypeForm />
               </div>
             )}
@@ -138,14 +136,14 @@ export default async function CampaignBuilderPage() {
 
         {/* ── Orphan / legacy campaigns ──────────────────────────────────── */}
         {orphanEntries.length > 0 && (
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-6">
             <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
               Other Campaigns
             </span>
             <div className="flex flex-col gap-6">
               {orphanEntries.map(({ typeName, campaigns: oc }) => (
-                <div key={typeName} className="rounded-lg border border-border bg-card overflow-hidden">
-                  <div className="flex items-center gap-3 px-6 py-4 border-b border-border">
+                <div key={typeName} className="overflow-hidden rounded-lg border border-border bg-card">
+                  <div className="flex items-center gap-3 border-b border-border px-6 py-5">
                     <h3 className="text-base font-bold text-foreground">{typeName}</h3>
                     <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                       Legacy
@@ -153,7 +151,7 @@ export default async function CampaignBuilderPage() {
                   </div>
                   <div className="divide-y divide-border">
                     {oc.map((c) => (
-                      <CampaignRow key={c.id} campaign={c} />
+                      <CampaignRow key={c.id} campaign={c} isAdmin={isAdmin} />
                     ))}
                   </div>
                 </div>
@@ -162,7 +160,6 @@ export default async function CampaignBuilderPage() {
           </div>
         )}
       </main>
-    </div>
   );
 }
 
@@ -176,10 +173,10 @@ function CampaignTypeFolder({
   isAdmin: boolean;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-card overflow-hidden">
+    <div className="w-full overflow-hidden rounded-lg border border-border bg-card">
       {/* Folder header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border px-6 py-5">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <h3 className="text-base font-bold text-foreground">{group.name}</h3>
           {!group.active && (
             <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -196,15 +193,20 @@ function CampaignTypeFolder({
         </div>
 
         {isAdmin && (
-          <div className="flex items-center gap-2">
-            <CampaignTypeRowActions id={group.id} name={group.name} active={group.active} />
+          <div className="flex shrink-0 items-center gap-2">
+            <CampaignTypeRowActions
+              id={group.id}
+              name={group.name}
+              active={group.active}
+              campaignCount={group.campaigns.length}
+            />
           </div>
         )}
       </div>
 
       {/* Campaign rows */}
       {group.campaigns.length === 0 ? (
-        <div className="px-6 py-10 text-center flex flex-col items-center gap-1.5">
+        <div className="flex flex-col items-center gap-1.5 px-6 py-10 text-center">
           <p className="text-sm text-muted-foreground">
             No campaigns yet for this type.
           </p>
@@ -217,7 +219,7 @@ function CampaignTypeFolder({
       ) : (
         <div className="divide-y divide-border">
           {group.campaigns.map((c) => (
-            <CampaignRow key={c.id} campaign={c} />
+            <CampaignRow key={c.id} campaign={c} isAdmin={isAdmin} />
           ))}
         </div>
       )}
@@ -227,7 +229,13 @@ function CampaignTypeFolder({
 
 // ─── Campaign Row ────────────────────────────────────────────────────────────
 
-function CampaignRow({ campaign }: { campaign: EnrichedCampaign }) {
+function CampaignRow({
+  campaign,
+  isAdmin,
+}: {
+  campaign: EnrichedCampaign;
+  isAdmin: boolean;
+}) {
   const isGenerated = campaign.structureCount > 0;
   const isArchived  = campaign.status === "archived";
   const isLocked    = campaign.status === "locked";
@@ -249,41 +257,38 @@ function CampaignRow({ campaign }: { campaign: EnrichedCampaign }) {
       : null;
 
   return (
-    <div className="flex items-center justify-between px-6 py-4 hover:bg-secondary/50 transition-colors gap-4">
+    <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-5 transition-colors hover:bg-secondary/50">
       {/* ── Left: name + badges ─────────────────────────────────────────── */}
-      <div className="flex items-center gap-3 min-w-0">
-        <span className="text-sm font-medium text-foreground truncate">{campaign.name}</span>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+        <span className="truncate text-sm font-medium text-foreground">{campaign.name}</span>
 
         <span className={cn("shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide", badge.style)}>
           {badge.label}
         </span>
 
         {dateRange && (
-          <span className="hidden sm:block text-xs text-muted-foreground shrink-0">{dateRange}</span>
+          <span className="hidden shrink-0 text-xs text-muted-foreground sm:block">{dateRange}</span>
         )}
       </div>
 
       {/* ── Right: state-aware actions ───────────────────────────────────── */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        {isAdmin && (
+          <CampaignRowActions id={campaign.id} name={campaign.name} />
+        )}
         {isArchived || isLocked ? (
           /* Archived / Locked — read-only view only */
-          <Button variant="outline" size="sm" nativeButton={false}
+          <Button variant="outline" nativeButton={false}
             render={<Link href={`/campaigns/${campaign.id}`}>View Tracker</Link>}
           />
         ) : isGenerated ? (
-          /* Generated → primary is Work Tracker, secondary is Configure */
-          <>
-            <Button variant="outline" size="sm" nativeButton={false}
-              render={<Link href={`/campaign-builder/${campaign.id}`}>Edit Structure</Link>}
-            />
-            <Button size="sm" nativeButton={false}
-              render={<Link href={`/campaigns/${campaign.id}`}>Work Tracker</Link>}
-              className="bg-primary text-primary-foreground hover:bg-primary/90"
-            />
-          </>
+          <Button nativeButton={false}
+            render={<Link href={`/campaign-builder/${campaign.id}`}>Edit Structure</Link>}
+            className="bg-primary text-primary-foreground hover:bg-primary/90"
+          />
         ) : (
           /* Draft — primary is Configure Structure */
-          <Button size="sm" nativeButton={false}
+          <Button nativeButton={false}
             render={<Link href={`/campaign-builder/${campaign.id}`}>Configure Structure</Link>}
             className="bg-primary text-primary-foreground hover:bg-primary/90"
           />

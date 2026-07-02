@@ -1,5 +1,7 @@
 "use server";
 
+import { unstable_noStore as noStore } from "next/cache";
+
 import { createClient } from "@/lib/supabase/server";
 import {
   buildTimelineReport,
@@ -11,8 +13,10 @@ import {
 /**
  * Campaign Timeline server actions.
  *
- * The Timeline is generated *dynamically* from `campaign_tracker_history`
- * (the append-only event log written by a DB trigger on every status change).
+ * The Timeline is generated *dynamically* on every Generate click from fresh
+ * `campaign_tracker_items` status plus `campaign_tracker_history` (the append-only
+ * event log written by a DB trigger on every status change). Items that were
+ * moved back to pending are excluded even if they were live in the past.
  * Nothing here mutates Tracker / Structure / History data — it is read-only.
  *
  * Region / Tactic are not stored on the history row, so we resolve them by
@@ -60,6 +64,8 @@ type ItemRow = { id: string; campaign_structure_id: string; status: string };
 export async function generateTimeline(
   filters: TimelineFilters
 ): Promise<GenerateTimelineResult> {
+  noStore();
+
   try {
     const supabase = await createClient();
 
@@ -122,6 +128,20 @@ export async function generateTimeline(
       (items ?? []).map((i) => [i.id, i.campaign_structure_id])
     );
 
+    // Present in-market state — ignore historical live events for items that were
+    // moved back to pending (or any non-live status) in the Work Tracker.
+    const currentlyLiveIds = new Set(
+      (items ?? []).filter((it) => it.status === status).map((it) => it.id)
+    );
+
+    if (currentlyLiveIds.size === 0) {
+      return {
+        ok: false,
+        error:
+          "No ads are currently live for the selected filters. Move items to Live in the Work Tracker, then generate again.",
+      };
+    }
+
     // Coverage per (tactic, leaf region): total items + how many reached status.
     const coverageMap = new Map<string, Coverage>();
     for (const it of items ?? []) {
@@ -165,9 +185,11 @@ export async function generateTimeline(
     // 5. Region parent + ordering from the campaign-type template.
     const { regionParents, regionOrder } = await resolveRegions(supabase, campaignType);
 
-    // 6. Assemble TimelineEvent[].
+    // 6. Assemble TimelineEvent[] — only items that are live right now.
     const events: TimelineEvent[] = [];
     for (const h of history) {
+      if (!currentlyLiveIds.has(h.tracker_item_id)) continue;
+
       const structureId = structureByItem.get(h.tracker_item_id);
       if (!structureId) continue;
       const st = structureById.get(structureId);
@@ -194,7 +216,8 @@ export async function generateTimeline(
     if (events.length === 0) {
       return {
         ok: false,
-        error: "Matching events could not be resolved to campaign structures.",
+        error:
+          "No currently live ads match the selected date range. Try widening the range or updating statuses in the Work Tracker.",
       };
     }
 

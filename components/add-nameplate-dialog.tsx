@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
-import { createClient } from "@/lib/supabase/client";
+import { quickCreateNameplate } from "@/app/(protected)/campaigns/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,18 +19,17 @@ import {
 /**
  * Add a global nameplate (Client Component).
  *
- * Single field: `name`. The value is trimmed before saving and duplicates are
- * rejected via the unique `nameplates.name` constraint. Reusable: owns its own
- * dialog state and refreshes the server-rendered list on success.
+ * Uses the shared server action so the nameplate is saved to the global library
+ * and all Campaign Builder pages refresh their available nameplate lists.
  */
 export function AddNameplateDialog() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [isPending, startTransition] = useTransition();
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
 
@@ -40,27 +39,22 @@ export function AddNameplateDialog() {
       return;
     }
 
-    setLoading(true);
-    const supabase = createClient();
-    const { error: insertError } = await supabase
-      .from("nameplates")
-      .insert({ name: normalized });
+    startTransition(async () => {
+      const result = await quickCreateNameplate({
+        name: normalized,
+        category: null,
+        audience: null,
+      });
 
-    if (insertError) {
-      // 23505 = unique_violation on nameplates.name.
-      setError(
-        insertError.code === "23505"
-          ? "This nameplate already exists."
-          : insertError.message,
-      );
-      setLoading(false);
-      return;
-    }
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
 
-    setLoading(false);
-    setName("");
-    setOpen(false);
-    router.refresh();
+      setName("");
+      setOpen(false);
+      router.refresh();
+    });
   }
 
   return (
@@ -75,7 +69,9 @@ export function AddNameplateDialog() {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add Nameplate</DialogTitle>
-          <DialogDescription>Add a global nameplate.</DialogDescription>
+          <DialogDescription>
+            Add a global nameplate. It will be available in every campaign type and tactic.
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
@@ -94,8 +90,8 @@ export function AddNameplateDialog() {
               {error}
             </p>
           ) : null}
-          <Button type="submit" disabled={loading}>
-            {loading ? "Adding..." : "Add"}
+          <Button type="submit" disabled={isPending}>
+            {isPending ? "Adding..." : "Add"}
           </Button>
         </form>
       </DialogContent>

@@ -6,7 +6,7 @@ import { LoginForm } from "@/components/login-form";
 /**
  * Public login route.
  *
- * If a valid session already exists, send the user straight to the home page.
+ * If a valid session already exists, send the user straight to the dashboard.
  * Otherwise render the login form. The proxy also guards routes, but this
  * server check avoids briefly showing the form to authenticated users.
  */
@@ -17,7 +17,7 @@ export default async function LoginPage() {
   } = await supabase.auth.getUser();
 
   if (user) {
-    redirect("/");
+    redirect("/dashboard");
   }
 
   return (

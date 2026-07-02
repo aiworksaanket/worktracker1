@@ -104,12 +104,24 @@ export type CampaignTypeRegionLanguage = {
   created_at: string;
 };
 
-/** Default nameplate assigned to a (region, tactic) pair in a campaign type template. */
+/** Default nameplate assigned to a (region, tactic, variant) triple in a campaign type template. */
 export type CampaignTypeRegionTacticNameplate = {
   id: string;
   campaign_type_region_id: string;
   tactic_id: string;
+  /** Creative variant, e.g. "Regular" | "Animated" | "Video" | "Carousel". Defaults to "Regular". */
+  variant: string;
   nameplate_id: string;
+  created_at: string;
+};
+
+/** Default language assigned to a (region, tactic, variant) triple in a campaign type template. */
+export type CampaignTypeRegionTacticLanguage = {
+  id: string;
+  campaign_type_region_id: string;
+  tactic_id: string;
+  variant: string;
+  language_id: string;
   created_at: string;
 };
 
@@ -117,14 +129,18 @@ export type CampaignTypeRegionTacticNameplate = {
 export type TrackerItemStatus = "pending" | "approval_pending" | "live";
 
 /**
- * Campaign + Tactic + Region (text) row.
+ * Campaign + Tactic + Region (text) + Variant row.
  * region_name is stored as plain text — no FK to a regions table.
+ * variant distinguishes creative sub-types within one tactic (e.g. Social Video vs Social Carousel).
+ * Existing rows default to "Regular", preserving backward compatibility.
  */
 export type CampaignStructure = {
   id: string;
   campaign_id: string;
   tactic_id: string;
   region_name: string;
+  /** Creative variant. "Regular" for all non-Social tactics and legacy rows. */
+  variant: string;
   created_at: string;
 };
 
@@ -298,6 +314,7 @@ export type Database = {
           campaign_id: string;
           tactic_id: string;
           region_name: string;
+          variant?: string;
           created_at?: string;
         };
         Update: {
@@ -305,6 +322,7 @@ export type Database = {
           campaign_id?: string;
           tactic_id?: string;
           region_name?: string;
+          variant?: string;
           created_at?: string;
         };
         Relationships: [];
@@ -413,6 +431,7 @@ export type Database = {
           id?: string;
           campaign_type_region_id: string;
           tactic_id: string;
+          variant?: string;
           nameplate_id: string;
           created_at?: string;
         };
@@ -420,7 +439,28 @@ export type Database = {
           id?: string;
           campaign_type_region_id?: string;
           tactic_id?: string;
+          variant?: string;
           nameplate_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_type_region_tactic_languages: {
+        Row: CampaignTypeRegionTacticLanguage;
+        Insert: {
+          id?: string;
+          campaign_type_region_id: string;
+          tactic_id: string;
+          variant?: string;
+          language_id: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_type_region_id?: string;
+          tactic_id?: string;
+          variant?: string;
+          language_id?: string;
           created_at?: string;
         };
         Relationships: [];
@@ -443,7 +483,16 @@ export type Database = {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      delete_campaign_cascade: {
+        Args: { p_campaign_id: string };
+        Returns: undefined;
+      };
+      delete_nameplate_cascade: {
+        Args: { p_nameplate_id: string };
+        Returns: undefined;
+      };
+    };
     Enums: {
       user_role: Role;
       campaign_status: CampaignStatus;

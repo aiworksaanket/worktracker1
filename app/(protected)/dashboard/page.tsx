@@ -1,196 +1,235 @@
 import { createClient } from "@/lib/supabase/server";
+import { DashboardClient } from "@/components/dashboard-client";
 import {
-  DashboardClient,
-  type RegionSummary,
-  type TacticSummary,
-} from "@/components/dashboard-client";
+  normalizeStatus,
+  type DashItem,
+  type TrendCount,
+} from "@/lib/dashboard-stats";
+import type {
+  PendingCreativeDetail,
+  TypeRegionMeta,
+} from "@/lib/pending-creative-requirements";
 
 // ── Local DB row types ────────────────────────────────────────────────────────
 
-type CampaignRow = { id: string; name: string; campaign_type: string };
-
+type CampaignRow = { id: string; name: string; campaign_type: string; status: string };
+type CampaignTypeRow = { id: string; name: string };
+type TypeRegionRow = {
+  campaign_type_id: string;
+  region_name: string;
+  parent_region_name: string | null;
+  sort_order: number;
+};
 type StructureRow = {
   id: string;
+  campaign_id: string;
   region_name: string;
   tactic_id: string;
   tactics: { name: string } | null;
 };
-
 type ItemRow = {
   campaign_structure_id: string;
+  status: string;
   nameplate_id: string;
   language_id: string;
-  status: string;
+  nameplates: { name: string } | null;
+  languages: { code: string } | null;
 };
+type HistoryRow = { campaign_id: string; created_at: string };
 
-type LangRow = { id: string; code: string };
-type NpRow = { id: string; name: string };
-type CampaignTypeRow = { name: string };
+/** Preferred tactic ordering for the overview rows + matrix columns. */
+const PREFERRED_TACTIC_ORDER = ["Demand Gen", "Display", "YouTube", "Social", "3P Tags"];
+
+/** Eastern Canada day key (YYYY-MM-DD) — matches the Timeline convention. */
+function easternDayKey(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return d.toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+}
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-export default async function DashboardPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ type?: string }>;
-}) {
-  const { type: rawType } = await searchParams;
-
+export default async function DashboardPage() {
   const supabase = await createClient();
 
-  // ── Round 1: lookup tables + all campaigns + active campaign types ──────────
+  // ── Round 1: active campaigns + campaign types + template regions ──────────
   const [
-    { data: allCampaigns },
-    { data: languages },
-    { data: nameplates },
+    { data: activeCampaigns },
     { data: dbCampaignTypes },
+    { data: typeRegions },
   ] = await Promise.all([
     supabase
       .from("campaigns")
-      .select("id, name, campaign_type")
+      .select("id, name, campaign_type, status")
+      .eq("status", "active")
       .order("created_at", { ascending: false })
       .returns<CampaignRow[]>(),
-    supabase.from("languages").select("id, code").returns<LangRow[]>(),
-    supabase.from("nameplates").select("id, name").returns<NpRow[]>(),
     supabase
       .from("campaign_types")
-      .select("name")
+      .select("id, name")
       .eq("active", true)
       .order("created_at", { ascending: true })
       .returns<CampaignTypeRow[]>(),
+    supabase
+      .from("campaign_type_regions")
+      .select("campaign_type_id, region_name, parent_region_name, sort_order")
+      .returns<TypeRegionRow[]>(),
   ]);
 
-  // Build the selector list from campaign types that have at least one campaign.
-  // Ordering: DB campaign_types order first (preserves user-defined sort),
-  // then any legacy types found in campaigns that are no longer in the table.
-  // Types in campaign_types with zero campaigns are intentionally excluded —
-  // they are template-only and have nothing to display on the Dashboard.
-  const campaignTypesWithCampaigns = new Set(
-    (allCampaigns ?? []).map((c) => c.campaign_type)
-  );
+  const campaigns = activeCampaigns ?? [];
+
+  // Selector order: DB campaign_types order (with ≥1 active campaign), then
+  // legacy types present only on campaigns, sorted alphabetically.
+  const typesWithCampaigns = new Set(campaigns.map((c) => c.campaign_type));
   const dbTypeNames = (dbCampaignTypes ?? []).map((t) => t.name);
   const seenDbNames = new Set(dbTypeNames);
-  const campaignTypes = [
-    // DB-ordered types that have at least one campaign
-    ...dbTypeNames.filter((name) => campaignTypesWithCampaigns.has(name)),
-    // Legacy types present in campaigns but no longer in campaign_types table
-    ...[...campaignTypesWithCampaigns]
-      .filter((n) => !seenDbNames.has(n))
-      .sort(),
+  const types = [
+    ...dbTypeNames.filter((name) => typesWithCampaigns.has(name)),
+    ...[...typesWithCampaigns].filter((n) => !seenDbNames.has(n)).sort(),
   ];
 
-  const selectedType = rawType ?? campaignTypes[0] ?? "P&S";
-
-  // Most-recent campaign of the selected type.
-  const campaign =
-    (allCampaigns ?? []).find((c) => c.campaign_type === selectedType) ?? null;
-
-  if (!campaign) {
+  if (campaigns.length === 0) {
     return (
       <DashboardClient
-        campaignTypes={campaignTypes}
-        selectedType={selectedType}
-        campaign={null}
-        regions={[]}
+        types={types}
+        items={[]}
+        pendingDetails={[]}
+        regionMeta={[]}
+        trendCounts={[]}
+        tacticOrder={PREFERRED_TACTIC_ORDER}
+        regionOrder={[]}
       />
     );
   }
 
-  // ── Round 2: structures + tracker items ────────────────────────────────────
+  // ── Region rollup maps (leaf → parent), keyed per campaign type ────────────
+  const typeNameById = new Map((dbCampaignTypes ?? []).map((t) => [t.id, t.name]));
+  const parentByTypeLeaf = new Map<string, string>(); // `${type}\0${leaf}` → parent
+  const bucketMinOrder = new Map<string, number>(); // region bucket → min sort_order
+  for (const r of typeRegions ?? []) {
+    const typeName = typeNameById.get(r.campaign_type_id);
+    const bucket = r.parent_region_name ?? r.region_name;
+    if (typeName) {
+      if (r.parent_region_name) {
+        parentByTypeLeaf.set(`${typeName}\u0000${r.region_name}`, r.parent_region_name);
+      }
+    }
+    const prev = bucketMinOrder.get(bucket);
+    if (prev === undefined || r.sort_order < prev) bucketMinOrder.set(bucket, r.sort_order);
+  }
+
+  const typeByCampaign = new Map(campaigns.map((c) => [c.id, c.campaign_type]));
+
+  // ── Round 2: structures for active campaigns ───────────────────────────────
+  const campaignIds = campaigns.map((c) => c.id);
   const { data: structures } = await supabase
     .from("campaign_structures")
-    .select("id, region_name, tactic_id, tactics(name)")
-    .eq("campaign_id", campaign.id)
+    .select("id, campaign_id, region_name, tactic_id, tactics(name)")
+    .in("campaign_id", campaignIds)
     .returns<StructureRow[]>();
 
-  const structureIds = (structures ?? []).map((s) => s.id);
-
-  const { data: trackerItems } =
-    structureIds.length > 0
-      ? await supabase
-          .from("campaign_tracker_items")
-          .select("campaign_structure_id, nameplate_id, language_id, status")
-          .in("campaign_structure_id", structureIds)
-          .returns<ItemRow[]>()
-      : { data: [] as ItemRow[] };
-
-  // ── Build lookup maps ──────────────────────────────────────────────────────
-  const langMap = new Map((languages ?? []).map((l) => [l.id, l.code]));
-  const npMap = new Map((nameplates ?? []).map((n) => [n.id, n.name]));
-
-  // ── Group: region → tactic → items ────────────────────────────────────────
-  // Map<regionName, Map<tacticId, { tacticName, items }>>
-  const regionMap = new Map<
+  const structById = new Map<
     string,
-    Map<string, { tacticName: string; items: ItemRow[] }>
+    { type: string; bucket: string; leafRegion: string; tactic: string }
   >();
-
   for (const s of structures ?? []) {
-    if (!regionMap.has(s.region_name)) {
-      regionMap.set(s.region_name, new Map());
-    }
-    const tacticMap = regionMap.get(s.region_name)!;
-    const sItems = (trackerItems ?? []).filter(
-      (i) => i.campaign_structure_id === s.id
-    );
-    tacticMap.set(s.tactic_id, {
-      tacticName: s.tactics?.name ?? s.tactic_id,
-      items: sItems,
+    const type = typeByCampaign.get(s.campaign_id) ?? "";
+    const bucket =
+      parentByTypeLeaf.get(`${type}\u0000${s.region_name}`) ?? s.region_name;
+    structById.set(s.id, {
+      type,
+      bucket,
+      leafRegion: s.region_name,
+      tactic: s.tactics?.name ?? s.tactic_id,
     });
   }
 
-  // ── Build serialisable RegionSummary[] ─────────────────────────────────────
-  const regions: RegionSummary[] = Array.from(regionMap.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([regionName, tacticMap]) => {
-      const tactics: TacticSummary[] = Array.from(tacticMap.entries())
-        .sort(([, a], [, b]) => a.tacticName.localeCompare(b.tacticName))
-        .map(([tacticId, { tacticName, items }]) => {
-          // Group pending items by nameplate → collect sorted language codes
-          const pendingByNp = new Map<
-            string,
-            { name: string; codes: string[] }
-          >();
-          for (const item of items) {
-            if (item.status === "live") continue;
-            if (!pendingByNp.has(item.nameplate_id)) {
-              pendingByNp.set(item.nameplate_id, {
-                name: npMap.get(item.nameplate_id) ?? item.nameplate_id,
-                codes: [],
-              });
-            }
-            pendingByNp
-              .get(item.nameplate_id)!
-              .codes.push(langMap.get(item.language_id) ?? item.language_id);
-          }
+  const regionMeta: TypeRegionMeta[] = (typeRegions ?? [])
+    .map((r) => {
+      const type = typeNameById.get(r.campaign_type_id);
+      if (!type) return null;
+      return {
+        type,
+        regionName: r.region_name,
+        parentRegion: r.parent_region_name,
+        sortOrder: r.sort_order,
+      };
+    })
+    .filter((r): r is TypeRegionMeta => r !== null);
 
-          return {
-            id: tacticId,
-            name: tacticName,
-            totalItems: items.length,
-            liveItems: items.filter((i) => i.status === "live").length,
-            pendingGroups: Array.from(pendingByNp.entries()).map(
-              ([id, { name, codes }]) => ({
-                nameplate_id: id,
-                nameplate_name: name,
-                language_codes: codes.slice().sort(),
-              })
-            ),
-          };
-        });
+  const structureIds = [...structById.keys()];
 
-      const totalItems = tactics.reduce((s, t) => s + t.totalItems, 0);
-      const liveItems = tactics.reduce((s, t) => s + t.liveItems, 0);
+  // ── Round 3: tracker items + go-live history (parallel) ────────────────────
+  const [{ data: trackerItems }, { data: history }] = await Promise.all([
+    structureIds.length > 0
+      ? supabase
+          .from("campaign_tracker_items")
+          .select(
+            "campaign_structure_id, status, nameplate_id, language_id, nameplates(name), languages(code)"
+          )
+          .in("campaign_structure_id", structureIds)
+          .returns<ItemRow[]>()
+      : Promise.resolve({ data: [] as ItemRow[] }),
+    supabase
+      .from("campaign_tracker_history")
+      .select("campaign_id, created_at")
+      .in("campaign_id", campaignIds)
+      .eq("new_status", "live")
+      .returns<HistoryRow[]>(),
+  ]);
 
-      return { name: regionName, tactics, totalItems, liveItems };
+  // ── Flatten tracker items into DashItem[] + pending creative detail rows ───
+  const items: DashItem[] = [];
+  const pendingDetails: PendingCreativeDetail[] = [];
+  for (const it of trackerItems ?? []) {
+    const s = structById.get(it.campaign_structure_id);
+    if (!s) continue;
+    const status = normalizeStatus(it.status);
+    items.push({
+      type: s.type,
+      regionParent: s.bucket,
+      tactic: s.tactic,
+      status,
     });
+    if (status === "pending") {
+      pendingDetails.push({
+        type: s.type,
+        regionParent: s.bucket,
+        subRegion: s.leafRegion,
+        tactic: s.tactic,
+        nameplate: it.nameplates?.name ?? it.nameplate_id,
+        languageCode: it.languages?.code ?? it.language_id,
+      });
+    }
+  }
+
+  // ── Pre-aggregate go-live history into (type, day) counts ──────────────────
+  const trendMap = new Map<string, number>(); // `${type}\0${day}` → count
+  for (const h of history ?? []) {
+    const type = typeByCampaign.get(h.campaign_id);
+    if (!type) continue;
+    const key = `${type}\u0000${easternDayKey(h.created_at)}`;
+    trendMap.set(key, (trendMap.get(key) ?? 0) + 1);
+  }
+  const trendCounts: TrendCount[] = [...trendMap.entries()].map(([k, count]) => {
+    const [type, day] = k.split("\u0000");
+    return { type, day, count };
+  });
+
+  // ── Region ordering (bucket → min template sort_order, then alpha) ─────────
+  const regionOrder = [...bucketMinOrder.entries()]
+    .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
+    .map(([bucket]) => bucket);
 
   return (
     <DashboardClient
-      campaignTypes={campaignTypes}
-      selectedType={selectedType}
-      campaign={{ id: campaign.id, name: campaign.name }}
-      regions={regions}
+      types={types}
+      items={items}
+      pendingDetails={pendingDetails}
+      regionMeta={regionMeta}
+      trendCounts={trendCounts}
+      tacticOrder={PREFERRED_TACTIC_ORDER}
+      regionOrder={regionOrder}
     />
   );
 }

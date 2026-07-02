@@ -4,7 +4,18 @@ import { revalidatePath } from "next/cache";
 
 import { createClient } from "@/lib/supabase/server";
 import { AuthorizationError, requireAdmin } from "@/lib/auth";
+import { deleteCampaignCascade } from "@/lib/campaign-delete";
+import { pruneCampaignStructuresForRegions } from "@/lib/region-structure-cleanup";
+import { deleteNameplateCascade } from "@/lib/nameplate-delete";
+import { DEFAULT_VARIANT } from "@/lib/variants";
 import type { Nameplate } from "@/types/database";
+
+function revalidateNameplateLibraryPaths() {
+  revalidatePath("/");
+  revalidatePath("/campaign-builder", "layout");
+  revalidatePath("/campaign-types", "layout");
+  revalidatePath("/dashboard");
+}
 
 /**
  * Structure Builder Server Actions (Phase 4).
@@ -32,12 +43,135 @@ function toErrorMessage(error: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
+export type ActionResult =
+  | { ok: true }
+  | { ok: false; error: string };
+
+/** Hard-delete a campaign regardless of status, date range, or tracker progress. */
+export async function deleteCampaign(campaignId: string): Promise<ActionResult> {
+  try {
+    await requireAdmin();
+
+    const supabase = await createClient();
+
+    const { data: campaign, error: fetchError } = await supabase
+      .from("campaigns")
+      .select("id")
+      .eq("id", campaignId)
+      .single();
+
+    if (fetchError || !campaign) {
+      return { ok: false, error: "Campaign not found." };
+    }
+
+    const result = await deleteCampaignCascade(supabase, campaignId);
+    if (!result.ok) return result;
+
+    revalidatePath("/campaign-builder");
+    revalidatePath("/dashboard");
+    revalidatePath("/");
+    revalidatePath(`/campaigns/${campaignId}`);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: toErrorMessage(error) };
+  }
+}
+
+/** Remove a nameplate from the global library and all campaigns/templates. */
+export async function deleteNameplate(nameplateId: string): Promise<ActionResult> {
+  try {
+    await requireAdmin();
+
+    const supabase = await createClient();
+
+    const { data: nameplate, error: fetchError } = await supabase
+      .from("nameplates")
+      .select("id")
+      .eq("id", nameplateId)
+      .single();
+
+    if (fetchError || !nameplate) {
+      return { ok: false, error: "Nameplate not found." };
+    }
+
+    const result = await deleteNameplateCascade(supabase, nameplateId);
+    if (!result.ok) return result;
+
+    revalidateNameplateLibraryPaths();
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: toErrorMessage(error) };
+  }
+}
+
+export type UpdateNameplateInput = {
+  name: string;
+  audience?: string | null;
+};
+
+/** Rename a global nameplate. References use the nameplate id, so the new name appears everywhere. */
+export async function updateNameplate(
+  nameplateId: string,
+  input: UpdateNameplateInput
+): Promise<ActionResult> {
+  try {
+    await requireAdmin();
+
+    const name = input.name.trim();
+    if (!name) return { ok: false, error: "Name is required." };
+
+    const supabase = await createClient();
+
+    const { data: existing, error: fetchError } = await supabase
+      .from("nameplates")
+      .select("id, name, audience")
+      .eq("id", nameplateId)
+      .single();
+
+    if (fetchError || !existing) {
+      return { ok: false, error: "Nameplate not found." };
+    }
+
+    const audience =
+      input.audience === undefined
+        ? existing.audience
+        : input.audience?.trim() || null;
+
+    if (existing.name === name && existing.audience === audience) {
+      return { ok: true };
+    }
+
+    const { error: updateError } = await supabase
+      .from("nameplates")
+      .update({ name, audience })
+      .eq("id", nameplateId);
+
+    if (updateError) {
+      return {
+        ok: false,
+        error:
+          updateError.code === "23505"
+            ? "A nameplate with this name already exists."
+            : updateError.message,
+      };
+    }
+
+    revalidateNameplateLibraryPaths();
+    revalidatePath("/campaigns", "layout");
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: toErrorMessage(error) };
+  }
+}
+
 // ── Generate campaign structures + tracker items ────────────────────────────
 
-/** One configured (region, tactic) node to persist. */
+/** One configured (region, tactic, variant) node to persist. */
 export type GenerateNodeInput = {
   region: string;
   tacticId: string;
+  /** Variant for this node. Omit (or pass undefined) to use "Regular". */
+  variant?: string;
   languageIds: string[];
   nameplateIds: string[];
 };
@@ -77,7 +211,9 @@ export async function generateCampaignStructures(
     for (const node of nodes) {
       if (node.nameplateIds.length === 0) continue;
 
-      // 1. Upsert the structure on its unique (campaign, tactic, region) key.
+      const variant = node.variant?.trim() || DEFAULT_VARIANT;
+
+      // 1. Upsert the structure on its unique (campaign, tactic, region, variant) key.
       const { data: structure, error: structureError } = await supabase
         .from("campaign_structures")
         .upsert(
@@ -85,9 +221,10 @@ export async function generateCampaignStructures(
             campaign_id: campaignId,
             tactic_id: node.tacticId,
             region_name: node.region,
+            variant,
           },
           {
-            onConflict: "campaign_id,tactic_id,region_name",
+            onConflict: "campaign_id,tactic_id,region_name,variant",
             ignoreDuplicates: false,
           }
         )
@@ -198,6 +335,16 @@ export async function generateCampaignStructures(
       };
     }
 
+    const keptRegions = [...new Set(nodes.map((n) => n.region))];
+    const pruneResult = await pruneCampaignStructuresForRegions(
+      supabase,
+      campaignId,
+      keptRegions
+    );
+    if (!pruneResult.ok) {
+      return { ok: false, error: pruneResult.error };
+    }
+
     revalidatePath(`/campaigns/${campaignId}`);
     revalidatePath(`/campaigns/${campaignId}/builder`);
     revalidatePath("/dashboard");
@@ -258,7 +405,7 @@ export async function quickCreateLanguage(
       };
     }
 
-    revalidatePath("/");
+    revalidateNameplateLibraryPaths();
     return { ok: true, language: data };
   } catch (error) {
     return { ok: false, error: toErrorMessage(error) };
@@ -279,7 +426,8 @@ export async function quickCreateNameplate(
       .from("nameplates")
       .insert({
         name,
-        category: input.category || null,
+        // Global library — not scoped to a single tactic or campaign type.
+        category: null,
         audience: input.audience || null,
       })
       .select("*")
@@ -295,7 +443,7 @@ export async function quickCreateNameplate(
       };
     }
 
-    revalidatePath("/");
+    revalidateNameplateLibraryPaths();
     return { ok: true, nameplate: data };
   } catch (error) {
     return { ok: false, error: toErrorMessage(error) };

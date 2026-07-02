@@ -7,10 +7,10 @@ import { Button } from "@/components/ui/button";
  * Server Component (no client JS required) to keep auth handling on the
  * server and isolated from future client tracker state.
  */
-export function LogoutButton() {
+export function LogoutButton({ className }: { className?: string }) {
   return (
-    <form action="/auth/signout" method="post">
-      <Button type="submit" variant="outline">
+    <form action="/auth/signout" method="post" className="w-full">
+      <Button type="submit" variant="outline" className={className ?? "w-full"}>
         Logout
       </Button>
     </form>

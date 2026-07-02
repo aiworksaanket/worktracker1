@@ -8,6 +8,7 @@ type StructureRow = {
   id: string;
   region_name: string;
   tactic_id: string;
+  variant: string;
   tactics: { name: string } | null;
 };
 type StructureNpRow = { campaign_structure_id: string; nameplate_id: string };
@@ -52,7 +53,7 @@ export default async function CampaignDetailPage({
       .returns<Pick<Profile, "role">>(),
     supabase
       .from("campaign_structures")
-      .select("id, region_name, tactic_id, tactics(name)")
+      .select("id, region_name, tactic_id, variant, tactics(name)")
       .eq("campaign_id", id)
       .returns<StructureRow[]>(),
     supabase.from("languages").select("*").returns<Language[]>(),
@@ -162,6 +163,7 @@ export default async function CampaignDetailPage({
     region: s.region_name,
     tacticId: s.tactic_id,
     tacticName: s.tactics?.name ?? s.tactic_id,
+    variant: s.variant ?? "Regular",
     nameplateIds: npsByStructure.get(s.id) ?? [],
     languageIds: langsByStructure.get(s.id) ?? [],
   }));

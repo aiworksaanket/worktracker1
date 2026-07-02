@@ -3,7 +3,7 @@
 import { useMemo, useReducer, useState, useTransition } from "react";
 
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
+import { Button, filterButtonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
@@ -343,12 +343,7 @@ export function TimelineWorkspace({
                     setCampaignType(t);
                     setCampaignId("");
                   }}
-                  className={cn(
-                    "rounded px-4 py-1.5 text-sm font-semibold transition-all",
-                    t === campaignType
-                      ? "bg-primary text-primary-foreground"
-                      : "border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-                  )}
+                  className={filterButtonVariants({ active: t === campaignType })}
                 >
                   {t}
                 </button>
@@ -412,7 +407,6 @@ export function TimelineWorkspace({
             {/* Generate button + event count */}
             <div className="flex items-center gap-3 shrink-0 self-end">
               <Button
-                size="lg"
                 onClick={handleGenerate}
                 disabled={isPending || !campaignType}
                 className="bg-primary text-primary-foreground hover:bg-primary/90"
@@ -1308,12 +1302,7 @@ function ToggleButton({
   return (
     <button
       onClick={onClick}
-      className={cn(
-        "rounded px-4 py-1.5 text-sm font-semibold transition-all",
-        active
-          ? "bg-primary text-primary-foreground"
-          : "border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-      )}
+      className={filterButtonVariants({ active })}
     >
       {children}
     </button>

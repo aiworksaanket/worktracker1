@@ -51,6 +51,12 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
+  if (user && pathname === "/") {
+    const url = request.nextUrl.clone();
+    url.pathname = "/dashboard";
+    return NextResponse.redirect(url);
+  }
+
   // IMPORTANT: return the supabaseResponse object as-is so refreshed cookies
   // are passed back to the browser.
   return supabaseResponse;

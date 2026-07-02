@@ -530,11 +530,28 @@ create table if not exists public.campaign_type_region_tactic_nameplates (
   unique (campaign_type_region_id, tactic_id, nameplate_id)
 );
 
+-- Default language assignments per (region, tactic, variant) in a campaign type template.
+-- Replaces the legacy region-wide `campaign_type_region_languages` model; legacy rows
+-- are still read for backward compatibility until a template is saved again.
+create table if not exists public.campaign_type_region_tactic_languages (
+  id                       uuid primary key default gen_random_uuid(),
+  campaign_type_region_id  uuid not null references public.campaign_type_regions (id) on delete cascade,
+  tactic_id                uuid not null references public.tactics (id),
+  variant                  text not null default 'Regular',
+  language_id              uuid not null references public.languages (id),
+  created_at               timestamptz not null default now()
+);
+
+create unique index if not exists uq_ctrtl_variant
+  on public.campaign_type_region_tactic_languages
+  (campaign_type_region_id, tactic_id, variant, language_id);
+
 -- RLS
 alter table public.campaign_types enable row level security;
 alter table public.campaign_type_regions enable row level security;
 alter table public.campaign_type_region_languages enable row level security;
 alter table public.campaign_type_region_tactic_nameplates enable row level security;
+alter table public.campaign_type_region_tactic_languages enable row level security;
 
 drop policy if exists "Authenticated can read campaign_types" on public.campaign_types;
 create policy "Authenticated can read campaign_types"
@@ -573,6 +590,16 @@ create policy "Authenticated can read campaign_type_region_tactic_nameplates"
 drop policy if exists "Admins can manage campaign_type_region_tactic_nameplates" on public.campaign_type_region_tactic_nameplates;
 create policy "Admins can manage campaign_type_region_tactic_nameplates"
   on public.campaign_type_region_tactic_nameplates for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+
+drop policy if exists "Authenticated can read campaign_type_region_tactic_languages" on public.campaign_type_region_tactic_languages;
+create policy "Authenticated can read campaign_type_region_tactic_languages"
+  on public.campaign_type_region_tactic_languages for select to authenticated using (true);
+
+drop policy if exists "Admins can manage campaign_type_region_tactic_languages" on public.campaign_type_region_tactic_languages;
+create policy "Admins can manage campaign_type_region_tactic_languages"
+  on public.campaign_type_region_tactic_languages for all to authenticated
   using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
   with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
 
@@ -705,3 +732,233 @@ alter table public.nameplates
 --     add constraint campaign_tracker_items_status_check
 --     check (status in ('pending', 'approval_pending', 'live'));
 -- ===========================================================================
+
+-- ===========================================================================
+-- Phase V2 – Variant Support (additive, idempotent, safe to re-run)
+--
+-- Introduces a "variant" dimension to campaign structures and their templates.
+-- Every existing row implicitly becomes variant = 'Regular', preserving all
+-- existing campaign data and tracker items without any migration.
+--
+-- Run manually in the Supabase SQL editor.
+-- ===========================================================================
+
+-- 1. Add variant column to campaign_structures (default 'Regular' covers all existing rows).
+alter table public.campaign_structures
+  add column if not exists variant text not null default 'Regular';
+
+-- 2. Drop the old unique constraint and replace with the variant-aware one.
+--    The old constraint name was set at table creation; drop it idempotently.
+alter table public.campaign_structures
+  drop constraint if exists uq_campaign_structure;
+
+alter table public.campaign_structures
+  drop constraint if exists campaign_structures_campaign_id_tactic_id_region_name_key;
+
+-- Create the new four-column unique index (used by upsert onConflict).
+create unique index if not exists uq_campaign_structure_variant
+  on public.campaign_structures (campaign_id, tactic_id, region_name, variant);
+
+-- 3. Add variant column to campaign_type_region_tactic_nameplates.
+alter table public.campaign_type_region_tactic_nameplates
+  add column if not exists variant text not null default 'Regular';
+
+-- 4. Drop the old unique constraint on (region, tactic, nameplate) and replace
+--    with (region, tactic, variant, nameplate).
+alter table public.campaign_type_region_tactic_nameplates
+  drop constraint if exists uq_campaign_type_region_tactic_nameplate;
+
+alter table public.campaign_type_region_tactic_nameplates
+  drop constraint if exists campaign_type_region_tactic_nameplates_campaign_type_region_id_key;
+
+create unique index if not exists uq_ctrtn_variant
+  on public.campaign_type_region_tactic_nameplates
+  (campaign_type_region_id, tactic_id, variant, nameplate_id);
+
+-- ===========================================================================
+-- Admin campaign delete policies (additive, idempotent — run manually)
+--
+-- Allows admins to hard-delete campaigns and all generated child rows from
+-- the Campaign Builder page. Apply in the Supabase SQL editor.
+-- ===========================================================================
+
+drop policy if exists "Admins can delete campaigns" on public.campaigns;
+create policy "Admins can delete campaigns"
+  on public.campaigns for delete to authenticated
+  using (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+drop policy if exists "Admins can delete campaign_structures" on public.campaign_structures;
+create policy "Admins can delete campaign_structures"
+  on public.campaign_structures for delete to authenticated
+  using (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+drop policy if exists "Admins can delete campaign_structure_languages" on public.campaign_structure_languages;
+create policy "Admins can delete campaign_structure_languages"
+  on public.campaign_structure_languages for delete to authenticated
+  using (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+drop policy if exists "Admins can delete campaign_structure_nameplates" on public.campaign_structure_nameplates;
+create policy "Admins can delete campaign_structure_nameplates"
+  on public.campaign_structure_nameplates for delete to authenticated
+  using (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+drop policy if exists "Admins can delete campaign_tracker_items" on public.campaign_tracker_items;
+create policy "Admins can delete campaign_tracker_items"
+  on public.campaign_tracker_items for delete to authenticated
+  using (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+drop policy if exists "Admins can delete campaign_tracker_history" on public.campaign_tracker_history;
+create policy "Admins can delete campaign_tracker_history"
+  on public.campaign_tracker_history for delete to authenticated
+  using (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+-- ===========================================================================
+-- Admin cascade delete function (additive, idempotent — run manually)
+--
+-- Deletes a campaign and all generated child rows in one transaction.
+-- SECURITY DEFINER bypasses per-table DELETE RLS while still requiring admin.
+-- ===========================================================================
+
+create or replace function public.delete_campaign_cascade(p_campaign_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role = 'admin'
+  ) then
+    raise exception 'Admin access is required.';
+  end if;
+
+  if not exists (select 1 from public.campaigns where id = p_campaign_id) then
+    raise exception 'Campaign not found.';
+  end if;
+
+  delete from public.campaign_tracker_history where campaign_id = p_campaign_id;
+  delete from public.campaign_tracker_items where campaign_id = p_campaign_id;
+
+  delete from public.campaign_structure_languages
+  where campaign_structure_id in (
+    select id from public.campaign_structures where campaign_id = p_campaign_id
+  );
+
+  delete from public.campaign_structure_nameplates
+  where campaign_structure_id in (
+    select id from public.campaign_structures where campaign_id = p_campaign_id
+  );
+
+  delete from public.campaign_structures where campaign_id = p_campaign_id;
+  delete from public.campaigns where id = p_campaign_id;
+end;
+$$;
+
+revoke all on function public.delete_campaign_cascade(uuid) from public;
+grant execute on function public.delete_campaign_cascade(uuid) to authenticated;
+
+-- ===========================================================================
+-- Admin nameplate delete (additive, idempotent — run manually)
+-- ===========================================================================
+
+drop policy if exists "Admins can delete nameplates" on public.nameplates;
+create policy "Admins can delete nameplates"
+  on public.nameplates for delete to authenticated
+  using (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+create or replace function public.delete_nameplate_cascade(p_nameplate_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role = 'admin'
+  ) then
+    raise exception 'Admin access is required.';
+  end if;
+
+  if not exists (select 1 from public.nameplates where id = p_nameplate_id) then
+    raise exception 'Nameplate not found.';
+  end if;
+
+  delete from public.campaign_tracker_history where nameplate_id = p_nameplate_id;
+  delete from public.campaign_tracker_items where nameplate_id = p_nameplate_id;
+  delete from public.campaign_structure_nameplates where nameplate_id = p_nameplate_id;
+  delete from public.campaign_type_region_tactic_nameplates where nameplate_id = p_nameplate_id;
+  delete from public.nameplates where id = p_nameplate_id;
+end;
+$$;
+
+revoke all on function public.delete_nameplate_cascade(uuid) from public;
+grant execute on function public.delete_nameplate_cascade(uuid) to authenticated;
+
+-- ===========================================================================
+-- Tactic-specific template languages (additive, idempotent — run manually)
+--
+-- Adds per-(region, tactic, variant) language defaults. Legacy rows in
+-- `campaign_type_region_languages` remain readable until templates are saved.
+-- ===========================================================================
+
+create table if not exists public.campaign_type_region_tactic_languages (
+  id                       uuid primary key default gen_random_uuid(),
+  campaign_type_region_id  uuid not null references public.campaign_type_regions (id) on delete cascade,
+  tactic_id                uuid not null references public.tactics (id),
+  variant                  text not null default 'Regular',
+  language_id              uuid not null references public.languages (id),
+  created_at               timestamptz not null default now()
+);
+
+create unique index if not exists uq_ctrtl_variant
+  on public.campaign_type_region_tactic_languages
+  (campaign_type_region_id, tactic_id, variant, language_id);
+
+alter table public.campaign_type_region_tactic_languages enable row level security;
+
+drop policy if exists "Authenticated can read campaign_type_region_tactic_languages" on public.campaign_type_region_tactic_languages;
+create policy "Authenticated can read campaign_type_region_tactic_languages"
+  on public.campaign_type_region_tactic_languages for select to authenticated using (true);
+
+drop policy if exists "Admins can manage campaign_type_region_tactic_languages" on public.campaign_type_region_tactic_languages;
+create policy "Admins can manage campaign_type_region_tactic_languages"
+  on public.campaign_type_region_tactic_languages for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));

@@ -1,11 +1,14 @@
 import { notFound } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
+import { variantKey } from "@/lib/variants";
+import { buildTacticLangIdsForRegion } from "@/lib/tactic-languages";
 import { CampaignTypeBuilder } from "@/components/campaign-type-builder";
 import type {
   CampaignType,
   CampaignTypeRegion,
   CampaignTypeRegionLanguage,
+  CampaignTypeRegionTacticLanguage,
   CampaignTypeRegionTacticNameplate,
   Language,
   Nameplate,
@@ -74,8 +77,9 @@ export default async function CampaignTypeDetailPage({
   if (!campaignType) notFound();
 
   const regionIds = (typeRegions ?? []).map((r) => r.id);
+  const tactics = allTactics ?? [];
 
-  const [{ data: regionLangs }, { data: tacticNameplates }] =
+  const [{ data: regionLangs }, { data: tacticLangs }, { data: tacticNameplates }] =
     regionIds.length > 0
       ? await Promise.all([
           supabase
@@ -84,6 +88,11 @@ export default async function CampaignTypeDetailPage({
             .in("campaign_type_region_id", regionIds)
             .returns<CampaignTypeRegionLanguage[]>(),
           supabase
+            .from("campaign_type_region_tactic_languages")
+            .select("*")
+            .in("campaign_type_region_id", regionIds)
+            .returns<CampaignTypeRegionTacticLanguage[]>(),
+          supabase
             .from("campaign_type_region_tactic_nameplates")
             .select("*")
             .in("campaign_type_region_id", regionIds)
@@ -91,38 +100,45 @@ export default async function CampaignTypeDetailPage({
         ])
       : [
           { data: [] as CampaignTypeRegionLanguage[] },
+          { data: [] as CampaignTypeRegionTacticLanguage[] },
           { data: [] as CampaignTypeRegionTacticNameplate[] },
         ];
 
-  const langsByRegion = new Map<string, string[]>();
+  const legacyLangsByRegion = new Map<string, string[]>();
   for (const rl of regionLangs ?? []) {
-    if (!langsByRegion.has(rl.campaign_type_region_id))
-      langsByRegion.set(rl.campaign_type_region_id, []);
-    langsByRegion.get(rl.campaign_type_region_id)!.push(rl.language_id);
+    if (!legacyLangsByRegion.has(rl.campaign_type_region_id))
+      legacyLangsByRegion.set(rl.campaign_type_region_id, []);
+    legacyLangsByRegion.get(rl.campaign_type_region_id)!.push(rl.language_id);
   }
 
-  // Build: regionId → tacticId → nameplate IDs
   const npByRegionTactic = new Map<string, Map<string, string[]>>();
   for (const tn of tacticNameplates ?? []) {
     if (!npByRegionTactic.has(tn.campaign_type_region_id))
       npByRegionTactic.set(tn.campaign_type_region_id, new Map());
-    const byTactic = npByRegionTactic.get(tn.campaign_type_region_id)!;
-    const arr = byTactic.get(tn.tactic_id) ?? [];
+    const byKey = npByRegionTactic.get(tn.campaign_type_region_id)!;
+    const key = variantKey(tn.tactic_id, tn.variant ?? "Regular");
+    const arr = byKey.get(key) ?? [];
     arr.push(tn.nameplate_id);
-    byTactic.set(tn.tactic_id, arr);
+    byKey.set(key, arr);
   }
 
   const initialRegions = (typeRegions ?? []).map((r) => {
-    const byTactic = npByRegionTactic.get(r.id);
+    const byKey = npByRegionTactic.get(r.id);
     const tacticNameplateIds: Record<string, string[]> = {};
-    if (byTactic) {
-      for (const [tacticId, ids] of byTactic) {
-        tacticNameplateIds[tacticId] = ids;
+    if (byKey) {
+      for (const [key, ids] of byKey) {
+        tacticNameplateIds[key] = ids;
       }
     }
     return {
       ...r,
-      defaultLangIds: langsByRegion.get(r.id) ?? [],
+      tacticLangIds: buildTacticLangIdsForRegion(
+        legacyLangsByRegion.get(r.id) ?? [],
+        tacticLangs ?? [],
+        r.id,
+        tacticNameplateIds,
+        tactics
+      ),
       tacticNameplateIds,
     };
   });
@@ -134,7 +150,7 @@ export default async function CampaignTypeDetailPage({
         initialRegions={initialRegions}
         allLanguages={allLanguages ?? []}
         allNameplates={allNameplates ?? []}
-        allTactics={allTactics ?? []}
+        allTactics={tactics}
         userRole={profile?.role ?? "team"}
       />
     </div>

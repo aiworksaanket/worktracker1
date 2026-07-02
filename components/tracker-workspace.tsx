@@ -14,7 +14,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { LanguageChip } from "@/components/language-chip";
-import { Button } from "@/components/ui/button";
+import { Button, filterButtonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -42,6 +42,8 @@ export type StructureData = {
   region: string;
   tacticId: string;
   tacticName: string;
+  /** Creative variant (e.g. "Regular", "Animated"). "Regular" for all non-Social structures. */
+  variant: string;
   nameplateIds: string[];
   languageIds: string[];
 };
@@ -513,13 +515,19 @@ export function TrackerWorkspace({
     [selectedGroup, groupToLeaves]
   );
 
-  const tacticsForRegion = useMemo(
-    () =>
-      structures
-        .filter((s) => s.region === selectedRegion)
-        .sort((a, b) => a.tacticName.localeCompare(b.tacticName)),
-    [structures, selectedRegion]
-  );
+  // One entry per unique tacticId in the selected region (de-duplicates Social variants).
+  const tacticsForRegion = useMemo(() => {
+    const seen = new Set<string>();
+    const out: StructureData[] = [];
+    for (const s of structures) {
+      if (s.region !== selectedRegion) continue;
+      if (!seen.has(s.tacticId)) {
+        seen.add(s.tacticId);
+        out.push(s);
+      }
+    }
+    return out.sort((a, b) => a.tacticName.localeCompare(b.tacticName));
+  }, [structures, selectedRegion]);
 
   const [selectedTacticId, setSelectedTacticId] = useState<string>(() => {
     const firstStruct = structures[0];
@@ -542,22 +550,28 @@ export function TrackerWorkspace({
     setSelectedTacticId(first?.tacticId ?? "");
   }, [selectedRegion]);
 
-  const currentStructure = useMemo(
+  // All structures for the selected (region, tactic) — includes every variant.
+  const currentStructures = useMemo(
     () =>
-      structures.find(
+      structures.filter(
         (s) => s.region === selectedRegion && s.tacticId === selectedTacticId
-      ) ?? null,
+      ),
     [structures, selectedRegion, selectedTacticId]
   );
 
+  // Keep a single-structure alias for callers that only need one (still works
+  // for non-Social tactics where there is always exactly one structure).
+  const currentStructure = currentStructures[0] ?? null;
+
   // ── Filtered items (in-memory, no DB call) ────────────────────────────────
+  // Union all variant structures for the current (region, tactic) so Social
+  // items from Regular/Animated/Video/Carousel appear together in one board.
 
   const filteredItems = useMemo(() => {
-    if (!currentStructure) return [];
-    return allTrackerItems.filter(
-      (item) => item.campaign_structure_id === currentStructure.id
-    );
-  }, [allTrackerItems, currentStructure]);
+    if (currentStructures.length === 0) return [];
+    const ids = new Set(currentStructures.map((s) => s.id));
+    return allTrackerItems.filter((item) => ids.has(item.campaign_structure_id));
+  }, [allTrackerItems, currentStructures]);
 
   // ── Campaign-wide progress (server state — not filtered, not overridden) ───
 
@@ -872,12 +886,9 @@ export function TrackerWorkspace({
               <button
                 key={link.name}
                 onClick={() => handleNavClick(link.href)}
-                className={cn(
-                  "rounded px-4 py-1.5 text-sm font-semibold transition-all",
-                  link.name === campaignTypeName
-                    ? "bg-primary text-primary-foreground"
-                    : "border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-                )}
+                className={filterButtonVariants({
+                  active: link.name === campaignTypeName,
+                })}
               >
                 {link.name}
               </button>
@@ -904,12 +915,7 @@ export function TrackerWorkspace({
                     <button
                       key={item.name}
                       onClick={() => trySetTopLevel(item)}
-                      className={cn(
-                        "rounded px-4 py-1.5 text-sm font-semibold transition-all",
-                        isActive
-                          ? "bg-primary text-primary-foreground"
-                          : "border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-                      )}
+                      className={filterButtonVariants({ active: isActive })}
                     >
                       {item.name}
                     </button>
@@ -929,12 +935,9 @@ export function TrackerWorkspace({
                     <button
                       key={sub}
                       onClick={() => trySetRegion(sub)}
-                      className={cn(
-                        "rounded px-4 py-1.5 text-sm font-semibold transition-all",
-                        selectedRegion === sub
-                          ? "bg-primary text-primary-foreground"
-                          : "border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-                      )}
+                      className={filterButtonVariants({
+                        active: selectedRegion === sub,
+                      })}
                     >
                       {sub}
                     </button>
@@ -953,12 +956,9 @@ export function TrackerWorkspace({
                   <button
                     key={s.tacticId}
                     onClick={() => trySetTacticId(s.tacticId)}
-                    className={cn(
-                      "rounded px-4 py-1.5 text-sm font-semibold transition-all",
-                      selectedTacticId === s.tacticId
-                        ? "bg-primary text-primary-foreground"
-                        : "border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-                    )}
+                    className={filterButtonVariants({
+                      active: selectedTacticId === s.tacticId,
+                    })}
                   >
                     {s.tacticName}
                   </button>
@@ -1097,6 +1097,7 @@ export function TrackerWorkspace({
       />
       <HistoryModal
         campaignId={campaignId}
+        campaignTypeOptions={campaignTypeLinks.map((link) => link.name)}
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
       />

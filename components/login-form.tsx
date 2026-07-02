@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -23,7 +22,6 @@ import {
  * new session cookie. No signup flow — users are created manually in Supabase.
  */
 export function LoginForm() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -46,9 +44,8 @@ export function LoginForm() {
       return;
     }
 
-    // Re-run server components (protected layout) with the new session.
-    router.replace("/");
-    router.refresh();
+    // Hard navigation so the new session cookie is picked up reliably.
+    window.location.assign("/dashboard");
   }
 
   return (

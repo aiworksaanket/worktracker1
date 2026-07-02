@@ -4,9 +4,9 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import {
-  deleteCampaignType,
   renameCampaignType,
   setCampaignTypeActive,
+  deleteCampaignType,
 } from "@/app/(protected)/campaign-types/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,8 +21,8 @@ import {
 } from "@/components/ui/dialog";
 
 /**
- * Admin-only management controls for a single campaign type row:
- * rename (Edit), activate/deactivate, and delete.
+ * Admin-only management controls for a single campaign type folder:
+ * rename (Edit), activate/deactivate, and delete type.
  *
  * All mutations go through Server Actions that re-verify admin authorization.
  * This component is only rendered for admins; it is a UX layer, not the
@@ -32,10 +32,12 @@ export function CampaignTypeRowActions({
   id,
   name,
   active,
+  campaignCount = 0,
 }: {
   id: string;
   name: string;
   active: boolean;
+  campaignCount?: number;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -43,9 +45,8 @@ export function CampaignTypeRowActions({
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameValue, setRenameValue] = useState(name);
   const [renameError, setRenameError] = useState<string | null>(null);
-
-  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [rowError, setRowError] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   function handleRename(e: React.FormEvent) {
     e.preventDefault();
@@ -76,25 +77,30 @@ export function CampaignTypeRowActions({
     });
   }
 
-  function handleDelete() {
+  function handleDeleteType() {
     setRowError(null);
     startTransition(async () => {
       const result = await deleteCampaignType(id);
-      setConfirmDeleteOpen(false);
       if (!result.ok) {
+        setDeleteOpen(false);
         setRowError(result.error);
         return;
       }
+      setDeleteOpen(false);
       router.refresh();
     });
   }
+
+  const deleteMessage =
+    campaignCount > 0
+      ? `Delete "${name}"? This permanently removes the campaign type, its template, and all ${campaignCount} campaign${campaignCount !== 1 ? "s" : ""} under it (structures, tracker items, and history).`
+      : `Delete "${name}"? This permanently removes the campaign type and its template.`;
 
   return (
     <div className="flex flex-col items-end gap-1">
       <div className="flex items-center gap-2">
         <Button
           variant="outline"
-          size="sm"
           onClick={() => {
             setRenameValue(name);
             setRenameError(null);
@@ -106,7 +112,6 @@ export function CampaignTypeRowActions({
         </Button>
         <Button
           variant="outline"
-          size="sm"
           onClick={handleToggleActive}
           disabled={isPending}
         >
@@ -114,18 +119,27 @@ export function CampaignTypeRowActions({
         </Button>
         <Button
           variant="destructive"
-          size="sm"
           onClick={() => {
             setRowError(null);
-            setConfirmDeleteOpen(true);
+            setDeleteOpen(true);
           }}
           disabled={isPending}
         >
-          Delete
+          Delete Type
         </Button>
       </div>
 
       {rowError && <p className="text-xs text-destructive">{rowError}</p>}
+
+      <ConfirmDialog
+        open={deleteOpen}
+        title="Delete campaign type"
+        message={deleteMessage}
+        confirmLabel="Delete Type"
+        cancelLabel="Cancel"
+        onConfirm={handleDeleteType}
+        onCancel={() => setDeleteOpen(false)}
+      />
 
       {/* Rename (Edit) dialog */}
       <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
@@ -163,17 +177,6 @@ export function CampaignTypeRowActions({
           </form>
         </DialogContent>
       </Dialog>
-
-      {/* Delete confirmation */}
-      <ConfirmDialog
-        open={confirmDeleteOpen}
-        title="Delete campaign type"
-        message={`Delete "${name}"? This removes its template (regions, sub-regions, and default languages). Campaigns already using it are not affected.`}
-        confirmLabel="Delete"
-        cancelLabel="Cancel"
-        onConfirm={handleDelete}
-        onCancel={() => setConfirmDeleteOpen(false)}
-      />
     </div>
   );
 }

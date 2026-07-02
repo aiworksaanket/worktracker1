@@ -4,6 +4,12 @@ import { revalidatePath } from "next/cache";
 
 import { createClient } from "@/lib/supabase/server";
 import { AuthorizationError, requireAdmin } from "@/lib/auth";
+import { deleteCampaignCascade } from "@/lib/campaign-delete";
+import {
+  collectRemovedStructureRegionNames,
+  deleteCampaignStructuresForRegions,
+} from "@/lib/region-structure-cleanup";
+import { DEFAULT_VARIANT } from "@/lib/variants";
 
 /**
  * Campaign Type management Server Actions (Phase 1).
@@ -155,10 +161,8 @@ export async function setCampaignTypeActive(
 }
 
 /**
- * Delete a campaign type. Blocked when any campaign still references it (by
- * name), to avoid orphaning existing campaigns — the admin should deactivate
- * it instead. Region/sub-region/language template rows are removed via the
- * ON DELETE CASCADE foreign keys.
+ * Delete a campaign type, its template rows, and every campaign instance that
+ * uses the type — regardless of campaign status or date range.
  */
 export async function deleteCampaignType(id: string): Promise<ActionResult> {
   try {
@@ -176,22 +180,18 @@ export async function deleteCampaignType(id: string): Promise<ActionResult> {
       return { ok: false, error: "Campaign type not found." };
     }
 
-    const { count, error: countError } = await supabase
+    const { data: campaigns, error: campaignsError } = await supabase
       .from("campaigns")
-      .select("id", { count: "exact", head: true })
+      .select("id")
       .eq("campaign_type", existing.name);
 
-    if (countError) {
-      return { ok: false, error: countError.message };
+    if (campaignsError) {
+      return { ok: false, error: campaignsError.message };
     }
 
-    if ((count ?? 0) > 0) {
-      return {
-        ok: false,
-        error: `Cannot delete "${existing.name}" — ${count} campaign${
-          count === 1 ? "" : "s"
-        } still use it. Deactivate it instead.`,
-      };
+    for (const campaign of campaigns ?? []) {
+      const result = await deleteCampaignCascade(supabase, campaign.id);
+      if (!result.ok) return result;
     }
 
     const { error: deleteError } = await supabase
@@ -202,6 +202,8 @@ export async function deleteCampaignType(id: string): Promise<ActionResult> {
     if (deleteError) return { ok: false, error: deleteError.message };
 
     revalidatePath("/campaign-builder");
+    revalidatePath("/dashboard");
+    revalidatePath("/");
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);
@@ -213,22 +215,17 @@ export type TemplateRegionInput = {
   region_name: string;
   parent_region_name: string | null;
   sort_order: number;
-  languageIds: string[];
-  /** tacticId → nameplate IDs to assign as defaults for this region+tactic. */
-  tacticNameplates: { tacticId: string; nameplateIds: string[] }[];
+  /** tacticId+variant → language IDs for this region/tactic/variant. */
+  tacticLanguages: { tacticId: string; variant?: string; languageIds: string[] }[];
+  /** tacticId+variant → nameplate IDs to assign as defaults for this region/tactic/variant. */
+  tacticNameplates: { tacticId: string; variant?: string; nameplateIds: string[] }[];
 };
 
 /**
- * Persist a campaign type's template (regions + their default languages).
+ * Persist a campaign type's template (regions + tactic-specific languages/nameplates).
  *
- * The database is the source of truth for templates, so this writes directly to
- * `campaign_type_regions` / `campaign_type_region_languages`. Regions are
- * upserted by (campaign_type_id, region_name); each region's default languages
- * are replaced. Admin authorization is re-verified on the server.
- *
- * Note: this does not delete regions omitted from the payload (the builder UI
- * has no region-removal action yet); region deletion will be added with the
- * Phase 4 Structure Builder work.
+ * Regions in the payload are upserted; regions removed in the builder are
+ * deleted from the database (cascade removes their languages and nameplates).
  */
 export async function saveCampaignTypeTemplate(
   campaignTypeId: string,
@@ -238,10 +235,22 @@ export async function saveCampaignTypeTemplate(
     await requireAdmin();
 
     const supabase = await createClient();
+    const keptRegionNames = new Set<string>();
+
+    const { data: campaignType, error: typeError } = await supabase
+      .from("campaign_types")
+      .select("name")
+      .eq("id", campaignTypeId)
+      .single();
+
+    if (typeError || !campaignType) {
+      return { ok: false, error: "Campaign type not found." };
+    }
 
     for (const region of regions) {
       const name = region.region_name.trim().toUpperCase();
       if (!name) continue;
+      keptRegionNames.add(name);
 
       const { data: regionRow, error: regionError } = await supabase
         .from("campaign_type_regions")
@@ -266,43 +275,68 @@ export async function saveCampaignTypeTemplate(
         };
       }
 
-      const { error: deleteLangError } = await supabase
+      // Clear legacy region-wide languages (superseded by tactic-specific rows).
+      const { error: deleteLegacyLangError } = await supabase
         .from("campaign_type_region_languages")
         .delete()
         .eq("campaign_type_region_id", regionRow.id);
 
-      if (deleteLangError) {
+      if (deleteLegacyLangError) {
         return {
           ok: false,
-          error: `Failed to update languages for "${name}": ${deleteLangError.message}`,
+          error: `Failed to update languages for "${name}": ${deleteLegacyLangError.message}`,
         };
       }
 
-      if (region.languageIds.length > 0) {
-        const { error: insertLangError } = await supabase
-          .from("campaign_type_region_languages")
-          .insert(
-            region.languageIds.map((language_id) => ({
-              campaign_type_region_id: regionRow.id,
-              language_id,
-            }))
-          );
+      // Tactic-language defaults: replace per (region, tactic, variant).
+      for (const { tacticId, variant: rawVariant, languageIds } of region.tacticLanguages) {
+        const vr = rawVariant?.trim() || DEFAULT_VARIANT;
 
-        if (insertLangError) {
+        const { error: delLangError } = await supabase
+          .from("campaign_type_region_tactic_languages")
+          .delete()
+          .eq("campaign_type_region_id", regionRow.id)
+          .eq("tactic_id", tacticId)
+          .eq("variant", vr);
+
+        if (delLangError) {
           return {
             ok: false,
-            error: `Failed to set languages for "${name}": ${insertLangError.message}`,
+            error: `Failed to update languages for "${name}": ${delLangError.message}`,
           };
+        }
+
+        if (languageIds.length > 0) {
+          const { error: insLangError } = await supabase
+            .from("campaign_type_region_tactic_languages")
+            .insert(
+              languageIds.map((language_id) => ({
+                campaign_type_region_id: regionRow.id,
+                tactic_id: tacticId,
+                variant: vr,
+                language_id,
+              }))
+            );
+
+          if (insLangError) {
+            return {
+              ok: false,
+              error: `Failed to set languages for "${name}": ${insLangError.message}`,
+            };
+          }
         }
       }
 
-      // Tactic-nameplate defaults: replace per (region, tactic).
-      for (const { tacticId, nameplateIds } of region.tacticNameplates) {
+      // Tactic-nameplate defaults: replace per (region, tactic, variant).
+      for (const { tacticId, variant: rawVariant, nameplateIds } of region.tacticNameplates) {
+        const vr = rawVariant?.trim() || DEFAULT_VARIANT;
+
         const { error: delNpError } = await supabase
           .from("campaign_type_region_tactic_nameplates")
           .delete()
           .eq("campaign_type_region_id", regionRow.id)
-          .eq("tactic_id", tacticId);
+          .eq("tactic_id", tacticId)
+          .eq("variant", vr);
 
         if (delNpError) {
           return {
@@ -318,6 +352,7 @@ export async function saveCampaignTypeTemplate(
               nameplateIds.map((nameplate_id) => ({
                 campaign_type_region_id: regionRow.id,
                 tactic_id: tacticId,
+                variant: vr,
                 nameplate_id,
               }))
             );
@@ -332,8 +367,49 @@ export async function saveCampaignTypeTemplate(
       }
     }
 
+    const { data: existingRegions, error: listError } = await supabase
+      .from("campaign_type_regions")
+      .select("id, region_name, parent_region_name")
+      .eq("campaign_type_id", campaignTypeId);
+
+    if (listError) {
+      return { ok: false, error: listError.message };
+    }
+
+    const removedStructureRegions = collectRemovedStructureRegionNames(
+      existingRegions ?? [],
+      keptRegionNames
+    );
+
+    if (removedStructureRegions.length > 0) {
+      const cleanup = await deleteCampaignStructuresForRegions(
+        supabase,
+        campaignType.name,
+        removedStructureRegions
+      );
+      if (!cleanup.ok) return cleanup;
+    }
+
+    for (const row of existingRegions ?? []) {
+      if (keptRegionNames.has(row.region_name)) continue;
+
+      const { error: deleteRegionError } = await supabase
+        .from("campaign_type_regions")
+        .delete()
+        .eq("id", row.id);
+
+      if (deleteRegionError) {
+        return {
+          ok: false,
+          error: `Failed to remove region "${row.region_name}": ${deleteRegionError.message}`,
+        };
+      }
+    }
+
     revalidatePath(`/campaign-types/${campaignTypeId}`);
     revalidatePath("/campaign-builder");
+    revalidatePath("/dashboard");
+    revalidatePath("/");
     return { ok: true };
   } catch (error) {
     return toErrorResult(error);

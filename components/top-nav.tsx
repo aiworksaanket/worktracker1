@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { cn } from "@/lib/utils";
+import { filterButtonVariants } from "@/components/ui/button";
 import { LogoutButton } from "@/components/logout-button";
 import type { Profile } from "@/types/database";
 
@@ -49,12 +50,7 @@ export function TopNav({ trackerCampaignId, profile }: Props) {
             <Link
               key={label}
               href={href}
-              className={cn(
-                "rounded px-4 py-1.5 text-sm font-semibold transition-colors",
-                match.test(pathname)
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              )}
+              className={cn(filterButtonVariants({ active: match.test(pathname) }))}
             >
               {label}
             </Link>

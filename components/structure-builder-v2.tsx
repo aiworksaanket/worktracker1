@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   DndContext,
@@ -10,7 +10,7 @@ import {
 } from "@dnd-kit/core";
 
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
+import { Button, filterButtonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   generateCampaignStructures,
@@ -22,6 +22,7 @@ import {
   orderTactics,
   type RegionNode,
 } from "@/lib/campaign-templates";
+import { filterAvailableNameplates, mergeNameplate } from "@/lib/nameplates";
 import type { Campaign, Language, Nameplate, Tactic } from "@/types/database";
 
 // ─── Audience constants ───────────────────────────────────────────────────────
@@ -32,8 +33,6 @@ const AUDIENCES = [
   "UrbanDaytrippers",
   "AllOwners",
 ] as const;
-
-const CATEGORIES = ["Display", "Demand Gen", "Social", "YouTube"] as const;
 
 // ─── Internal types ───────────────────────────────────────────────────────────
 
@@ -354,13 +353,11 @@ function LangPanel({
 function NameplatePanel({
   allNameplates,
   selectedIds,
-  isSocial,
   onMove,
   onQuickCreate,
 }: {
   allNameplates: Nameplate[];
   selectedIds: Set<string>;
-  isSocial: boolean;
   onMove: (npId: string, to: "selected" | "available") => void;
   onQuickCreate: () => void;
 }) {
@@ -376,16 +373,7 @@ function NameplatePanel({
     onMove(itemId, targetZone === "npSelected" ? "selected" : "available");
   }
 
-  const available = allNameplates.filter((n) => {
-    if (!n.active) return false;
-    if (selectedIds.has(n.id)) return false;
-    if (isSocial && n.audience) return true;
-    if (isSocial) {
-      const hasAudienceBracket = /\[.+\]/.test(n.name);
-      return hasAudienceBracket;
-    }
-    return true;
-  });
+  const available = filterAvailableNameplates(allNameplates, selectedIds);
 
   const selected = allNameplates.filter((n) => selectedIds.has(n.id));
 
@@ -453,7 +441,6 @@ function QuickCreateNameplate({
   onClose: () => void;
 }) {
   const [name, setName] = useState("");
-  const [category, setCategory] = useState<string>("");
   const [audience, setAudience] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -467,7 +454,7 @@ function QuickCreateNameplate({
     setSaving(true);
     const result = await quickCreateNameplate({
       name: trimmedName,
-      category: category || null,
+      category: null,
       audience: audience || null,
     });
     setSaving(false);
@@ -505,50 +492,32 @@ function QuickCreateNameplate({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-semibold text-muted-foreground">
-              Category
-            </label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="h-8 rounded-md border border-border bg-background px-2 text-sm"
-            >
-              <option value="">— none —</option>
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-semibold text-muted-foreground">
-              Audience
-            </label>
-            <select
-              value={audience}
-              onChange={(e) => setAudience(e.target.value)}
-              className="h-8 rounded-md border border-border bg-background px-2 text-sm"
-            >
-              <option value="">— none —</option>
-              {AUDIENCES.map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-xs font-semibold text-muted-foreground">
+            Audience (optional, for Social segments)
+          </label>
+          <select
+            value={audience}
+            onChange={(e) => setAudience(e.target.value)}
+            className="h-8 rounded-md border border-border bg-background px-2 text-sm"
+          >
+            <option value="">— none —</option>
+            {AUDIENCES.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
         </div>
 
-        {(name || category || audience) && (
+        {(name || audience) && (
           <p className="text-xs text-muted-foreground">
             Preview:{" "}
             <span className="font-bold text-foreground">
               {name || "…"}
               {audience ? ` [${audience}]` : ""}
             </span>
+            . Saved to the global library for all campaign types.
           </p>
         )}
 
@@ -618,8 +587,6 @@ function BuilderWorkspace({
     [tactics, selectedTacticId]
   );
 
-  const isSocial = selectedTacticName === "Social";
-
   const orderedTactics = useMemo(() => orderTactics(tactics), [tactics]);
 
   if (!selectedRegion) {
@@ -671,12 +638,7 @@ function BuilderWorkspace({
             <button
               key={t.id}
               onClick={() => onSelectTactic(t.id)}
-              className={cn(
-                "flex items-center gap-1.5 rounded px-4 py-1.5 text-sm font-semibold transition-colors",
-                active
-                  ? "bg-primary text-primary-foreground"
-                  : "border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-              )}
+              className={cn(filterButtonVariants({ active }), "gap-1.5")}
             >
               {t.name}
               {hasNps && (
@@ -727,7 +689,6 @@ function BuilderWorkspace({
               <NameplatePanel
                 allNameplates={allNameplates}
                 selectedIds={currentConfig.nameplateIds}
-                isSocial={isSocial}
                 onMove={onNameplateMove}
                 onQuickCreate={() => setShowQuickCreate(true)}
               />
@@ -929,6 +890,10 @@ export function StructureBuilderV2(props: Props) {
   const [localNameplates, setLocalNameplates] =
     useState<Nameplate[]>(allNameplates);
 
+  useEffect(() => {
+    setLocalNameplates(allNameplates);
+  }, [allNameplates]);
+
   const [isDirty, setIsDirty] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generateError, setGenerateError] = useState<string | null>(null);
@@ -978,8 +943,9 @@ export function StructureBuilderV2(props: Props) {
   }
 
   function handleNameplateCreated(np: Nameplate) {
-    setLocalNameplates((prev) => [...prev, np]);
+    setLocalNameplates((prev) => mergeNameplate(prev, np));
     handleNameplateMove(np.id, "selected");
+    router.refresh();
   }
 
   function handleSelectRegion(region: string) {
