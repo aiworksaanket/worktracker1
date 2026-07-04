@@ -125,7 +125,7 @@ export default async function CampaignDetailPage({
   );
 
   // ── Fetch region parent groupings for this campaign type ─────────────────
-  let regionParents: Record<string, string | null> = {};
+  const regionParents: Record<string, string | null> = {};
   const { data: campaignTypeRow } = await supabase
     .from("campaign_types")
     .select("id")

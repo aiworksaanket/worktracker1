@@ -8,7 +8,7 @@ import { CreateCampaignModal } from "@/components/create-campaign-modal";
 import { CampaignTypeRowActions } from "@/components/campaign-type-row-actions";
 import { CampaignRowActions } from "@/components/campaign-row-actions";
 import { CreateCampaignTypeForm } from "@/components/create-campaign-type-form";
-import type { Campaign, CampaignStatus, CampaignType } from "@/types/database";
+import type { Campaign, CampaignType } from "@/types/database";
 
 // ─── local types ─────────────────────────────────────────────────────────────
 

@@ -204,7 +204,7 @@ function buildCorrectedDate(month: number, day: number, generatedAt: string): st
  */
 function extractTacticLabel(fullTitle: string): string {
   const suffix = " - Regular MC Assets In-market Status:";
-  let s = fullTitle.endsWith(suffix) ? fullTitle.slice(0, -suffix.length) : fullTitle;
+  const s = fullTitle.endsWith(suffix) ? fullTitle.slice(0, -suffix.length) : fullTitle;
   const idx = s.lastIndexOf(" - ");
   return idx >= 0 ? s.slice(idx + 3) : s;
 }

@@ -211,6 +211,7 @@ function RegionAccordion({
   activeSubName: string;
   onToggle: () => void;
   onCopy: () => void;
+  onSubRegionChange: (subName: string) => void;
 }) {
   const effectiveSub =
     region.subRegions.find((s) => s.name === activeSubName) ??
