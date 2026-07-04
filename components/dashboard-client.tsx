@@ -92,12 +92,14 @@ export function DashboardClient({
       )}
     >
       {/* ── Sticky page header (matches Tracker / Timeline / Campaign Builder) */}
-      <header className="sticky top-0 z-10 shrink-0 bg-card/80 backdrop-blur-md">
+      <header className="sticky top-0 z-10 shrink-0 border-b border-border bg-background">
         <div className="flex h-16 items-center px-8">
           <h2 className="text-lg font-bold text-foreground">Dashboard</h2>
         </div>
-        <div className="border-b border-border" />
-        <div className="flex flex-wrap gap-2 px-8 py-3">
+      </header>
+
+      <div className="shrink-0 bg-background px-8 pb-1 pt-4">
+        <div className="flex flex-wrap gap-2">
           {pills.map((p) => (
             <button
               key={p.key}
@@ -108,7 +110,7 @@ export function DashboardClient({
             </button>
           ))}
         </div>
-      </header>
+      </div>
 
       <div
         className={cn(

@@ -10,9 +10,15 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
+import type { PostgrestError } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/client";
+import { campaignTodayKey } from "@/lib/go-live-date";
 import { cn } from "@/lib/utils";
+import {
+  GoLiveDateChangeButton,
+  GoLiveDateEditorPanel,
+} from "@/components/go-live-date-editor-bar";
 import { LanguageChip } from "@/components/language-chip";
 import { Button, filterButtonVariants } from "@/components/ui/button";
 import {
@@ -58,6 +64,7 @@ type TrackerGroupLanguage = {
   code: string;
   itemId: string;
   currentStatus: ItemStatus;
+  goLiveDate: string | null;
 };
 
 type TrackerGroup = {
@@ -131,6 +138,7 @@ function groupByNameplate(items: FlatItem[]): TrackerGroup[] {
       itemId: item.itemId,
       code: item.code,
       currentStatus: item.status,
+      goLiveDate: item.goLiveDate,
     });
   }
   return Array.from(map.entries()).map(([nameplate_id, { name, langs }]) => ({
@@ -140,15 +148,62 @@ function groupByNameplate(items: FlatItem[]): TrackerGroup[] {
   }));
 }
 
+function formatPostgrestError(error: PostgrestError): string {
+  return [
+    error.message,
+    error.code ? `code: ${error.code}` : null,
+    error.details ? `details: ${error.details}` : null,
+    error.hint ? `hint: ${error.hint}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 // ---------------------------------------------------------------------------
 // Sub-components (DnD)
 // ---------------------------------------------------------------------------
 
-function DraggableChip({ itemId, code, currentStatus, compact }: TrackerGroupLanguage & { compact: boolean }) {
+function DraggableChip({
+  itemId,
+  code,
+  currentStatus,
+  compact,
+  dateEditMode,
+  isSelected,
+  canSelect,
+  onToggleSelect,
+}: TrackerGroupLanguage & {
+  compact: boolean;
+  dateEditMode?: boolean;
+  isSelected?: boolean;
+  canSelect?: boolean;
+  onToggleSelect?: (itemId: string) => void;
+}) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: itemId,
     data: { type: "chip", currentStatus },
+    disabled: dateEditMode,
   });
+
+  if (dateEditMode && canSelect) {
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleSelect?.(itemId);
+        }}
+        className={cn(
+          "inline-flex items-center rounded bg-muted font-bold text-muted-foreground transition-colors",
+          compact ? "px-3 py-1.5 text-[11px]" : "px-4 py-2 text-xs",
+          isSelected && "ring-2 ring-primary bg-primary/10 text-foreground"
+        )}
+      >
+        {code}
+      </button>
+    );
+  }
+
   return (
     <span
       ref={setNodeRef}
@@ -159,10 +214,12 @@ function DraggableChip({ itemId, code, currentStatus, compact }: TrackerGroupLan
         isDragging && "opacity-30"
       )}
     >
-      <span className={cn(
-        "inline-flex items-center rounded bg-muted font-bold text-muted-foreground",
-        compact ? "px-3 py-1.5 text-[11px]" : "px-4 py-2 text-xs"
-      )}>
+      <span
+        className={cn(
+          "inline-flex items-center rounded bg-muted font-bold text-muted-foreground",
+          compact ? "px-3 py-1.5 text-[11px]" : "px-4 py-2 text-xs"
+        )}
+      >
         {code}
       </span>
     </span>
@@ -177,41 +234,90 @@ function DraggableNameplateCard({
   group,
   columnStatus,
   compact,
+  dateEditMode,
+  selectedItemIds,
+  canEditGoLiveDate,
+  onToggleNameplateSelect,
+  onToggleItemSelect,
 }: {
   group: TrackerGroup;
   columnStatus: ItemStatus;
   compact: boolean;
+  dateEditMode?: boolean;
+  selectedItemIds?: Set<string>;
+  canEditGoLiveDate?: (itemId: string) => boolean;
+  onToggleNameplateSelect?: (itemIds: string[]) => void;
+  onToggleItemSelect?: (itemId: string) => void;
 }) {
   const displayName = stripAudience(group.nameplate_name);
+  const selectableIds = group.languages
+    .map((l) => l.itemId)
+    .filter((id) => canEditGoLiveDate?.(id) ?? false);
   const itemIds = group.languages.map((l) => l.itemId);
+  const selectedCount = selectableIds.filter((id) =>
+    selectedItemIds?.has(id)
+  ).length;
+  const allSelected =
+    selectableIds.length > 0 && selectedCount === selectableIds.length;
+  const someSelected = selectedCount > 0 && !allSelected;
 
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `card:${group.nameplate_id}:${columnStatus}`,
-    data: { type: "card", itemIds, currentStatus: columnStatus as ItemStatus, nameplateName: displayName },
+    data: {
+      type: "card",
+      itemIds,
+      currentStatus: columnStatus as ItemStatus,
+      nameplateName: displayName,
+    },
+    disabled: dateEditMode,
   });
+
+  const handleCardClick = () => {
+    if (dateEditMode && selectableIds.length > 0) {
+      onToggleNameplateSelect?.(selectableIds);
+    }
+  };
 
   return (
     <div
+      onClick={dateEditMode ? handleCardClick : undefined}
       className={cn(
         "rounded-lg border border-border bg-card flex flex-col transition-all duration-200 hover:border-primary hover:shadow-[0_4px_12px_rgba(0,0,0,0.05)]",
-        isDragging && "opacity-30"
+        isDragging && "opacity-30",
+        dateEditMode && selectableIds.length > 0 && "cursor-pointer",
+        dateEditMode &&
+          allSelected &&
+          "ring-2 ring-primary border-primary shadow-[0_4px_12px_rgba(0,0,0,0.05)]",
+        dateEditMode && someSelected && "ring-1 ring-primary/50 border-primary/50"
       )}
     >
-      {/* Draggable header — grabbing this moves all chips in this column */}
+      {/* Full header is the drag handle — moves all chips in this column */}
       <div
-        ref={setNodeRef}
-        {...listeners}
-        {...attributes}
-        className="cursor-grab active:cursor-grabbing select-none px-4 pt-4 pb-2 flex items-center justify-between"
+        ref={dateEditMode ? undefined : setNodeRef}
+        {...(dateEditMode ? {} : listeners)}
+        {...(dateEditMode ? {} : attributes)}
+        className={cn(
+          "select-none px-4 pt-4 pb-2 flex items-center justify-between",
+          !dateEditMode && "cursor-grab active:cursor-grabbing touch-none"
+        )}
       >
         <p className="text-sm font-bold text-foreground">{displayName}</p>
-        <span className="font-mono text-xs tabular-nums text-muted-foreground">{itemIds.length}</span>
+        <span className="font-mono text-xs tabular-nums text-muted-foreground">
+          {itemIds.length}
+        </span>
       </div>
-      {/* Individual chips */}
       {group.languages.length > 0 ? (
         <div className="px-4 pb-4 flex flex-wrap gap-1.5">
           {group.languages.map((lang) => (
-            <DraggableChip key={lang.itemId} {...lang} compact={compact} />
+            <DraggableChip
+              key={lang.itemId}
+              {...lang}
+              compact={compact}
+              dateEditMode={dateEditMode}
+              isSelected={selectedItemIds?.has(lang.itemId)}
+              canSelect={canEditGoLiveDate?.(lang.itemId)}
+              onToggleSelect={onToggleItemSelect}
+            />
           ))}
         </div>
       ) : (
@@ -227,26 +333,121 @@ function DroppableColumn({
   groups,
   emptyMessage,
   compact,
+  showGoLiveEditor,
+  onGoLiveDateSave,
+  canEditGoLiveDate,
 }: {
   id: ItemStatus;
   label: string;
   groups: TrackerGroup[];
   emptyMessage: string;
   compact: boolean;
+  showGoLiveEditor?: boolean;
+  onGoLiveDateSave?: (itemIds: string[], date: string) => Promise<void>;
+  canEditGoLiveDate?: (itemId: string) => boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id });
   const count = groups.reduce((sum, g) => sum + g.languages.length, 0);
+
+  const [dateEditActive, setDateEditActive] = useState(false);
+  const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
+  const [draftDate, setDraftDate] = useState(campaignTodayKey());
+  const [dateSaving, setDateSaving] = useState(false);
+  const [dateError, setDateError] = useState<string | null>(null);
+
+  const startDateEdit = useCallback(() => {
+    setDateEditActive(true);
+    setSelectedItemIds(new Set());
+    setDraftDate(campaignTodayKey());
+    setDateError(null);
+  }, []);
+
+  const cancelDateEdit = useCallback(() => {
+    setDateEditActive(false);
+    setSelectedItemIds(new Set());
+    setDateError(null);
+  }, []);
+
+  const toggleItemSelect = useCallback((itemId: string) => {
+    if (!canEditGoLiveDate?.(itemId)) return;
+    setSelectedItemIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(itemId)) next.delete(itemId);
+      else next.add(itemId);
+      return next;
+    });
+  }, [canEditGoLiveDate]);
+
+  const toggleNameplateSelect = useCallback(
+    (itemIds: string[]) => {
+      const selectable = itemIds.filter((id) => canEditGoLiveDate?.(id));
+      if (selectable.length === 0) return;
+      setSelectedItemIds((prev) => {
+        const allSelected = selectable.every((id) => prev.has(id));
+        const next = new Set(prev);
+        if (allSelected) {
+          for (const id of selectable) next.delete(id);
+        } else {
+          for (const id of selectable) next.add(id);
+        }
+        return next;
+      });
+    },
+    [canEditGoLiveDate]
+  );
+
+  const saveSelectedDates = useCallback(async () => {
+    if (!onGoLiveDateSave || selectedItemIds.size === 0 || !draftDate) return;
+    setDateSaving(true);
+    setDateError(null);
+    try {
+      await onGoLiveDateSave(Array.from(selectedItemIds), draftDate);
+      setDateEditActive(false);
+      setSelectedItemIds(new Set());
+    } catch (err) {
+      setDateError(err instanceof Error ? err.message : "Failed to save date.");
+    } finally {
+      setDateSaving(false);
+    }
+  }, [onGoLiveDateSave, selectedItemIds, draftDate]);
+
   return (
     <div
       ref={setNodeRef}
       className={cn(
         "flex flex-col gap-3 rounded-lg p-3 transition-colors",
-        isOver && "bg-muted/60 ring-2 ring-primary ring-offset-2"
+        isOver && !dateEditActive && "bg-muted/60 ring-2 ring-primary ring-offset-2"
       )}
     >
-      <div className="flex items-center gap-3 border-b border-border pb-3">
-        <h2 className="text-base font-bold text-foreground">{label}</h2>
-        <span className="px-2 py-0.5 rounded bg-muted text-[11px] font-bold text-muted-foreground">{count} items</span>
+      <div className="flex flex-col gap-3 border-b border-border pb-3">
+        <div className="flex items-center gap-3">
+          <h2 className="text-base font-bold text-foreground">{label}</h2>
+          <span className="px-2 py-0.5 rounded bg-muted text-[11px] font-bold text-muted-foreground">
+            {count} items
+          </span>
+          {showGoLiveEditor &&
+            onGoLiveDateSave &&
+            canEditGoLiveDate &&
+            !dateEditActive && (
+              <GoLiveDateChangeButton onClick={startDateEdit} />
+            )}
+        </div>
+        {showGoLiveEditor &&
+          onGoLiveDateSave &&
+          canEditGoLiveDate &&
+          dateEditActive && (
+            <GoLiveDateEditorPanel
+              draftDate={draftDate}
+              selectedCount={selectedItemIds.size}
+              saving={dateSaving}
+              error={dateError}
+              onCancel={cancelDateEdit}
+              onSave={() => {
+                void saveSelectedDates();
+              }}
+              onDraftChange={setDraftDate}
+            />
+          )}
       </div>
       {groups.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
@@ -267,6 +468,11 @@ function DroppableColumn({
                   group={g}
                   columnStatus={id}
                   compact={compact}
+                  dateEditMode={dateEditActive}
+                  selectedItemIds={selectedItemIds}
+                  canEditGoLiveDate={canEditGoLiveDate}
+                  onToggleNameplateSelect={toggleNameplateSelect}
+                  onToggleItemSelect={toggleItemSelect}
                 />
               ))}
             </div>
@@ -589,6 +795,9 @@ export function TrackerWorkspace({
   const [statusOverrides, setStatusOverrides] = useState<
     Map<string, ItemStatus>
   >(new Map());
+  const [goLiveDateOverrides, setGoLiveDateOverrides] = useState<
+    Map<string, string | null>
+  >(new Map());
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -635,8 +844,17 @@ export function TrackerWorkspace({
         nameplate_name: nameplateNames[item.nameplate_id] ?? item.nameplate_id,
         status:
           statusOverrides.get(item.id) ?? (item.status as ItemStatus),
+        goLiveDate: goLiveDateOverrides.has(item.id)
+          ? (goLiveDateOverrides.get(item.id) ?? null)
+          : (item.go_live_date ?? null),
       })),
-    [filteredItems, statusOverrides, nameplateNames, languageCodes]
+    [
+      filteredItems,
+      statusOverrides,
+      goLiveDateOverrides,
+      nameplateNames,
+      languageCodes,
+    ]
   );
 
   const displayPendingGroups = useMemo(
@@ -745,6 +963,35 @@ export function TrackerWorkspace({
     [originalStatus]
   );
 
+  const handleGoLiveDateSave = useCallback(
+    async (itemIds: string[], date: string) => {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("campaign_tracker_items")
+        .update({ go_live_date: date })
+        .in("id", itemIds);
+      if (error) {
+        console.error("[tracker goLiveDateSave] failed:", {
+          itemIds,
+          date,
+          error,
+        });
+        throw new Error(formatPostgrestError(error));
+      }
+      setGoLiveDateOverrides((prev) => {
+        const next = new Map(prev);
+        for (const id of itemIds) next.set(id, date);
+        return next;
+      });
+    },
+    []
+  );
+
+  const canEditGoLiveDate = useCallback(
+    (itemId: string) => originalStatus.get(itemId) === "live",
+    [originalStatus]
+  );
+
   // Returns true if ALL overrides saved successfully (used by switch-guard).
   const executeSave = useCallback(async (): Promise<boolean> => {
     if (statusOverrides.size === 0) return true;
@@ -752,35 +999,63 @@ export function TrackerWorkspace({
     setSaveError(null);
     const supabase = createClient();
     const entries = Array.from(statusOverrides.entries());
+    const today = campaignTodayKey();
     const results = await Promise.all(
-      entries.map(([id, status]) =>
-        supabase
+      entries.map(([id, status]) => {
+        const orig = originalStatus.get(id);
+        const patch: { status: ItemStatus; go_live_date?: string | null } = {
+          status,
+        };
+        if (status === "live" && orig !== "live") {
+          patch.go_live_date = today;
+        } else if (status !== "live" && orig === "live") {
+          patch.go_live_date = null;
+        }
+        return supabase
           .from("campaign_tracker_items")
-          .update({ status })
+          .update(patch)
           .eq("id", id)
-          .then((r) => ({ id, error: r.error }))
-      )
+          .then((r) => ({ id, status, patch, error: r.error }));
+      })
     );
     const succeeded = results.filter((r) => !r.error);
     const failed = results.filter((r) => r.error);
+    if (failed.length > 0) {
+      console.error("[tracker executeSave] failed updates:", failed);
+    }
     if (succeeded.length > 0) {
       setStatusOverrides((prev) => {
         const next = new Map(prev);
         for (const s of succeeded) next.delete(s.id);
         return next;
       });
+      setGoLiveDateOverrides((prev) => {
+        const next = new Map(prev);
+        for (const s of succeeded) {
+          const orig = originalStatus.get(s.id);
+          if (s.status === "live" && orig !== "live") {
+            next.set(s.id, today);
+          } else if (s.status !== "live" && orig === "live") {
+            next.delete(s.id);
+          }
+        }
+        return next;
+      });
     }
     if (failed.length > 0) {
+      const detail = [
+        ...new Set(failed.map((r) => formatPostgrestError(r.error!))),
+      ].join("; ");
       setSaveError(
         `${failed.length} item${
           failed.length !== 1 ? "s" : ""
-        } failed to save. Please try again.`
+        } failed to save: ${detail}`
       );
     }
     setIsSaving(false);
     if (succeeded.length > 0) router.refresh();
     return failed.length === 0;
-  }, [statusOverrides, router]);
+  }, [statusOverrides, originalStatus, router]);
 
   // ── Switch-guard helpers ──────────────────────────────────────────────────
 
@@ -1058,6 +1333,9 @@ export function TrackerWorkspace({
                 groups={displayLiveGroups}
                 emptyMessage="Nothing live yet."
                 compact={isSocial}
+                showGoLiveEditor
+                onGoLiveDateSave={handleGoLiveDateSave}
+                canEditGoLiveDate={canEditGoLiveDate}
               />
             </div>
             <DragOverlay dropAnimation={null}>

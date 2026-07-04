@@ -273,18 +273,14 @@ function CampaignRow({
 
       {/* ── Right: state-aware actions ───────────────────────────────────── */}
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-        {isAdmin && (
-          <CampaignRowActions id={campaign.id} name={campaign.name} />
-        )}
         {isArchived || isLocked ? (
           /* Archived / Locked — read-only view only */
           <Button variant="outline" nativeButton={false}
             render={<Link href={`/campaigns/${campaign.id}`}>View Tracker</Link>}
           />
         ) : isGenerated ? (
-          <Button nativeButton={false}
+          <Button variant="outline" nativeButton={false}
             render={<Link href={`/campaign-builder/${campaign.id}`}>Edit Structure</Link>}
-            className="bg-primary text-primary-foreground hover:bg-primary/90"
           />
         ) : (
           /* Draft — primary is Configure Structure */
@@ -292,6 +288,9 @@ function CampaignRow({
             render={<Link href={`/campaign-builder/${campaign.id}`}>Configure Structure</Link>}
             className="bg-primary text-primary-foreground hover:bg-primary/90"
           />
+        )}
+        {isAdmin && (
+          <CampaignRowActions id={campaign.id} name={campaign.name} />
         )}
       </div>
     </div>

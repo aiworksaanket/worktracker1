@@ -2,6 +2,10 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { getSupabaseEnv } from "@/lib/supabase/env";
+import {
+  SESSION_ONLY_COOKIE,
+  asSessionCookieOptions,
+} from "@/lib/auth/remember-me";
 import type { Database } from "@/types/database";
 
 /**
@@ -24,13 +28,20 @@ export async function updateSession(request: NextRequest) {
         return request.cookies.getAll();
       },
       setAll(cookiesToSet) {
+        const sessionOnly =
+          request.cookies.get(SESSION_ONLY_COOKIE)?.value === "1";
+
         cookiesToSet.forEach(({ name, value }) =>
           request.cookies.set(name, value),
         );
         supabaseResponse = NextResponse.next({ request });
-        cookiesToSet.forEach(({ name, value, options }) =>
-          supabaseResponse.cookies.set(name, value, options),
-        );
+        cookiesToSet.forEach(({ name, value, options }) => {
+          const cookieOptions =
+            sessionOnly && value
+              ? asSessionCookieOptions(options)
+              : options;
+          supabaseResponse.cookies.set(name, value, cookieOptions);
+        });
       },
     },
   });

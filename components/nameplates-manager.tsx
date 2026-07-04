@@ -135,17 +135,11 @@ export function NameplatesManager({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-sm text-muted-foreground max-w-xl">
-            Global nameplate dictionary. Nameplates added here are available in
-            every campaign type and tactic. Renaming updates the name everywhere
-            the nameplate is used. Deleting removes it from all templates,
-            structures, and tracker items.
-          </p>
+      {isAdmin && (
+        <div className="flex justify-end">
+          <AddNameplateDialog />
         </div>
-        {isAdmin && <AddNameplateDialog />}
-      </div>
+      )}
 
       {error && (
         <p className="text-sm text-destructive" role="alert">

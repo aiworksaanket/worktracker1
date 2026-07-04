@@ -57,7 +57,7 @@ export type ReportRow = {
   kind: "item";
   /** e.g. "TacomaGas & TundraGas". Editable. */
   nameplates: string;
-  /** e.g. "HIN, CHT & CHS". Editable. */
+  /** e.g. "HIN, CHT, CHS" or "All Lang". Editable. */
   languages: string;
   /** e.g. "Jun 12 (Fri)". Editable. */
   date: string;
@@ -113,6 +113,13 @@ export const CAMPAIGN_TZ = "America/Toronto";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+/** Display label when every configured language for a nameplate goes live on the same date. */
+export const ALL_LANG_LABEL = "All Lang";
+
+export function isAllLangLanguages(value: string): boolean {
+  return value.trim() === ALL_LANG_LABEL;
+}
+
 /** Strip a trailing "[Audience]" suffix for clean client-facing display. */
 export function stripAudience(name: string): string {
   return name.replace(/\s*\[.+\]$/, "").trim();
@@ -144,12 +151,59 @@ export function formatDate(key: string): string {
   return `${get("month")} ${get("day")} (${get("weekday")})`;
 }
 
-/** Oxford-style join: ["A"]→"A", ["A","B"]→"A & B", ["A","B","C"]→"A, B & C". */
+/** Oxford-style join for nameplates / regions: ["A"]→"A", ["A","B"]→"A & B". */
 function oxford(items: string[]): string {
   if (items.length === 0) return "";
   if (items.length === 1) return items[0];
   if (items.length === 2) return `${items[0]} & ${items[1]}`;
   return `${items.slice(0, -1).join(", ")} & ${items[items.length - 1]}`;
+}
+
+/** Comma-separated language list — never uses "&". */
+function commaList(items: string[]): string {
+  return items.join(", ");
+}
+
+/** Lookup key for configured languages per (campaign, tactic, region, nameplate). */
+export function nameplateLangConfigKey(
+  campaignId: string,
+  tacticId: string,
+  regionLeaf: string,
+  nameplateName: string
+): string {
+  return `${campaignId}\u0000${tacticId}\u0000${regionLeaf}\u0000${stripAudience(nameplateName)}`;
+}
+
+function isAllLangGroup(
+  liveLangs: string[],
+  nameplateNames: string[],
+  dayEvents: TimelineEvent[],
+  configuredLangsByKey: Map<string, Set<string>> | undefined
+): boolean {
+  if (!configuredLangsByKey || nameplateNames.length === 0) return false;
+  return nameplateNames.every((np) => {
+    const evt = dayEvents.find((e) => stripAudience(e.nameplateName) === np);
+    if (!evt) return false;
+    const configured = configuredLangsByKey.get(
+      nameplateLangConfigKey(evt.campaignId, evt.tacticId, evt.regionLeaf, np)
+    );
+    if (!configured || configured.size === 0) return false;
+    if (liveLangs.length !== configured.size) return false;
+    return liveLangs.every((l) => configured.has(l));
+  });
+}
+
+/** Format languages for a grouped row after existing grouping is complete. */
+function formatLanguagesForRow(
+  liveLangs: string[],
+  nameplateNames: string[],
+  dayEvents: TimelineEvent[],
+  configuredLangsByKey: Map<string, Set<string>> | undefined
+): string {
+  if (isAllLangGroup(liveLangs, nameplateNames, dayEvents, configuredLangsByKey)) {
+    return ALL_LANG_LABEL;
+  }
+  return commaList(liveLangs);
 }
 
 /** Preferred tactic ordering for stacking the per-tactic reports. */
@@ -202,6 +256,11 @@ export function buildTimelineReport(
     campaignLabel: string;
     /** leaf region name → template sort order (for stable ordering). */
     regionOrder: Record<string, number>;
+    /**
+     * All configured language codes per (campaign, tactic, region, nameplate).
+     * Used only for display formatting ("All Lang") after grouping.
+     */
+    configuredLangsByKey?: Map<string, Set<string>>;
   }
 ): TimelineReport {
   // De-dupe to the latest event per tracker item (an item may go live twice).
@@ -231,7 +290,7 @@ export function buildTimelineReport(
   const subBlocks: SubBlock[] = [];
   for (const [key, groupEvents] of groups) {
     const sample = groupEvents[0];
-    const rows = buildRows(groupEvents);
+    const rows = buildRows(groupEvents, options.configuredLangsByKey);
     const days = rows.map((r) => r.dayKey).sort();
     const cov = coverageByKey.get(key);
     subBlocks.push({
@@ -360,10 +419,13 @@ function orderOf(name: string, regionOrder: Record<string, number>): number {
  * Within each day:
  *   1. collect each nameplate's languages (first-seen order),
  *   2. combine nameplates that share an identical language set,
- *   3. emit "Oxford(nameplates) (Oxford(languages)) - date".
+ *   3. emit "Oxford(nameplates) (languages) - date".
  * Rows are ordered chronologically; the user can reorder in Edit mode.
  */
-function buildRows(events: TimelineEvent[]): BuiltRow[] {
+function buildRows(
+  events: TimelineEvent[],
+  configuredLangsByKey?: Map<string, Set<string>>
+): BuiltRow[] {
   // events arrive ordered by changedAt asc (preserves first-seen ordering).
   const byDay = new Map<string, TimelineEvent[]>();
   for (const e of events) {
@@ -409,7 +471,12 @@ function buildRows(events: TimelineEvent[]): BuiltRow[] {
       const g = sigGroups.get(sig)!;
       rows.push({
         nameplates: oxford(g.names),
-        languages: oxford(g.langs),
+        languages: formatLanguagesForRow(
+          g.langs,
+          g.names,
+          dayEvents,
+          configuredLangsByKey
+        ),
         date: formatDate(day),
         dayKey: day,
       });

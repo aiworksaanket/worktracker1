@@ -433,7 +433,7 @@ export function TimelineWorkspace({
           <p className="text-sm font-semibold text-foreground">No timeline generated yet.</p>
           <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
             Choose a campaign type, optional campaign and date range, then click
-            Generate Timeline to build a client-ready live in-market report.
+            Generate Timeline to build a live in-market report.
           </p>
         </div>
       )}
@@ -842,7 +842,7 @@ function TacticView({
         </p>
       )}
 
-      <ul className="list-disc pl-6 flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1.5">
         {tactic.regions.map((block, ri) => (
           <RegionView
             key={block.id}
@@ -857,7 +857,7 @@ function TacticView({
             move={move}
           />
         ))}
-      </ul>
+      </div>
     </section>
   );
 }
@@ -905,15 +905,16 @@ function RegionView({
   }
 
   return (
-    <li
+    <div
       id={regionElId}
       className={cn(
         "text-foreground transition-colors",
         regionHit && !highlightedField && "rounded bg-primary/8"
       )}
     >
-      {/* Region header: bold heading + date label */}
+      {/* Region header: numbered, bold heading + date label */}
       <div className="flex flex-wrap items-start gap-x-1.5 gap-y-1 font-bold">
+        <span className="text-sm shrink-0 tabular-nums">{regionIndex + 1}.</span>
         {isEditing ? (
           <>
             <input
@@ -982,8 +983,8 @@ function RegionView({
         )}
       </div>
 
-      {/* Rows — circle sub-bullets */}
-      <ul className="list-[circle] pl-7 mt-1 flex flex-col gap-0.5 font-normal">
+      {/* Rows — solid bullet prefix */}
+      <ul className="list-none pl-0 mt-1 flex flex-col gap-0.5 font-normal">
         {block.rows.map((row, ri) => {
           const rowHit = highlightedId === `row-${row.id}`;
           return (
@@ -1008,12 +1009,12 @@ function RegionView({
         <button
           type="button"
           onClick={addTimelineLine}
-          className="ml-7 mt-1.5 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground font-normal"
+          className="ml-4 mt-1.5 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground font-normal"
         >
           + Add Timeline Line
         </button>
       )}
-    </li>
+    </div>
   );
 }
 
@@ -1092,11 +1093,14 @@ function RowView({
       <li
         id={`row-${row.id}`}
         className={cn(
-          "text-sm text-foreground transition-colors",
+          "text-sm text-foreground transition-colors flex gap-1.5 pl-4",
           isHighlighted && !hf && "rounded -mx-1 px-1 bg-primary/8"
         )}
       >
-        <span className="inline">
+        <span className="shrink-0" aria-hidden="true">
+          •
+        </span>
+        <span className="inline min-w-0">
           {/* Nameplates */}
           <span className={cn(isHighlighted && hf === "nameplates" && FH)}>
             {row.nameplates}
@@ -1141,11 +1145,14 @@ function RowView({
     <li
       id={`row-${row.id}`}
       className={cn(
-        "text-sm transition-colors",
+        "text-sm transition-colors flex gap-1.5 pl-4",
         isHighlighted && !highlightedField && "rounded -mx-1 px-1 bg-primary/8"
       )}
     >
-      <div className="flex flex-wrap items-start gap-x-1.5 gap-y-1 w-full">
+      <span className="shrink-0 self-start pt-0.5" aria-hidden="true">
+        •
+      </span>
+      <div className="flex flex-wrap items-start gap-x-1.5 gap-y-1 w-full min-w-0">
         {/* Nameplates — grows to fill available width */}
         <input
           value={row.nameplates}

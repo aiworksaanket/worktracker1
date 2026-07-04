@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { SESSION_ONLY_COOKIE } from "@/lib/auth/remember-me";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -14,7 +15,9 @@ export async function POST(request: Request) {
   await supabase.auth.signOut();
 
   // 303 forces a GET on the redirect target after the POST.
-  return NextResponse.redirect(new URL("/login", request.url), {
+  const response = NextResponse.redirect(new URL("/login", request.url), {
     status: 303,
   });
+  response.cookies.set(SESSION_ONLY_COOKIE, "", { path: "/", maxAge: 0 });
+  return response;
 }

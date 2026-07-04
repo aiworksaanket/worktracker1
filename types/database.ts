@@ -188,6 +188,8 @@ export type TrackerItem = {
   nameplate_id: string;
   language_id: string;
   status: TrackerItemStatus;
+  /** Eastern Canada calendar date (YYYY-MM-DD) when the item went live. */
+  go_live_date: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -368,6 +370,7 @@ export type Database = {
           nameplate_id: string;
           language_id: string;
           status?: TrackerItemStatus;
+          go_live_date?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -378,6 +381,7 @@ export type Database = {
           nameplate_id?: string;
           language_id?: string;
           status?: TrackerItemStatus;
+          go_live_date?: string | null;
           created_at?: string;
           updated_at?: string;
         };

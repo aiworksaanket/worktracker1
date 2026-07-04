@@ -25,7 +25,7 @@
  *   • Invalid / missing weekday in "Fully Live by Jun 25 (Thu)"
  */
 
-import { CAMPAIGN_TZ, formatDate } from "./timeline";
+import { CAMPAIGN_TZ, formatDate, isAllLangLanguages } from "./timeline";
 import type { TimelineReport } from "./timeline";
 
 // ─── Public types ─────────────────────────────────────────────────────────────
@@ -482,6 +482,8 @@ export function validateReport(
             },
             elementId: rowElId,
           });
+        } else if (isAllLangLanguages(row.languages)) {
+          // Generated shorthand when all configured languages share the same go-live date.
         } else {
           // 2. Validate each individual language against the library
           if (validLanguageCodes.size > 0) {

@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  ChevronDown,
   ClipboardList,
   LayoutDashboard,
   LayoutGrid,
@@ -97,7 +96,6 @@ export function AppSidebar({ trackerCampaignId, profile }: Props) {
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
             {profile?.full_name?.split(" ")[0] ?? "User"}
           </span>
-          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
         </div>
         <LogoutButton className="w-full justify-center" />
       </div>

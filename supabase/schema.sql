@@ -348,7 +348,8 @@ create table if not exists public.campaign_tracker_items (
   status                text not null default 'pending',
   created_at            timestamptz not null default now(),
   updated_at            timestamptz not null default now(),
-  campaign_structure_id uuid not null references public.campaign_structures (id)
+  campaign_structure_id uuid not null references public.campaign_structures (id),
+  go_live_date          date
 );
 
 -- Reconciliation (idempotent): bring an older database forward to match live.
@@ -962,3 +963,28 @@ create policy "Admins can manage campaign_type_region_tactic_languages"
   on public.campaign_type_region_tactic_languages for all to authenticated
   using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
   with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+
+-- ===========================================================================
+-- Go Live Date (Work Tracker — additive, idempotent — run manually)
+--
+-- Stores the calendar date an item went live. Set automatically when status
+-- becomes 'live'; editable from Live cards only. Cleared when leaving live.
+-- ===========================================================================
+
+alter table public.campaign_tracker_items
+  add column if not exists go_live_date date;
+
+-- Backfill existing live rows from the earliest live history event (Eastern).
+update public.campaign_tracker_items cti
+set go_live_date = sub.day
+from (
+  select distinct on (h.tracker_item_id)
+    h.tracker_item_id,
+    (h.created_at at time zone 'America/Toronto')::date as day
+  from public.campaign_tracker_history h
+  where h.new_status = 'live'
+  order by h.tracker_item_id, h.created_at asc
+) sub
+where cti.id = sub.tracker_item_id
+  and cti.status = 'live'
+  and cti.go_live_date is null;
