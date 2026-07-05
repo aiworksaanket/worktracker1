@@ -64,7 +64,7 @@ export function CampaignCard({
           variant="outline"
           size="sm"
           nativeButton={false}
-          render={<Link href={`/campaigns/${campaign.id}`}>Work Tracker</Link>}
+          render={<Link href={`/campaigns/${campaign.id}`}>Tracker</Link>}
         />
       </CardFooter>
     </Card>

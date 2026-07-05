@@ -92,10 +92,8 @@ export function DashboardClient({
       )}
     >
       {/* ── Sticky page header (matches Tracker / Timeline / Campaign Builder) */}
-      <header className="sticky top-0 z-10 shrink-0 border-b border-border bg-background">
-        <div className="flex h-16 items-center px-8">
-          <h2 className="text-lg font-bold text-foreground">Dashboard</h2>
-        </div>
+      <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center border-b border-border bg-card/80 px-8 backdrop-blur-md">
+        <h2 className="text-lg font-bold text-foreground">Dashboard</h2>
       </header>
 
       <div className="shrink-0 bg-background px-8 pb-1 pt-4">

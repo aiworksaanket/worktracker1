@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  ChartLine,
   ClipboardList,
   LayoutDashboard,
   LayoutGrid,
@@ -26,7 +27,7 @@ const links = [
     icon: LayoutDashboard,
   },
   {
-    label: "Work Tracker",
+    label: "Tracker",
     href: null as string | null,
     match: /^\/campaigns\//,
     icon: ClipboardList,
@@ -58,12 +59,23 @@ export function AppSidebar({ trackerCampaignId, profile }: Props) {
 
   return (
     <aside className="flex h-full w-56 shrink-0 flex-col border-r border-border bg-card">
-      <div className="h-16 shrink-0 border-b border-border" aria-hidden="true" />
+      <div className="flex h-16 shrink-0 items-center justify-center border-b border-border px-3">
+        <div className="flex items-center gap-2.5 whitespace-nowrap">
+          <ChartLine
+            className="size-5 shrink-0 text-primary"
+            strokeWidth={2}
+            aria-hidden="true"
+          />
+          <span className="text-xl font-bold leading-none text-foreground">
+            Work Tracker
+          </span>
+        </div>
+      </div>
 
       <nav className="flex flex-1 flex-col gap-1 px-3 py-4">
         {links.map(({ label, href, match, icon: Icon }) => {
           const resolvedHref =
-            label === "Work Tracker"
+            label === "Tracker"
               ? trackerCampaignId
                 ? `/campaigns/${trackerCampaignId}`
                 : "/campaign-builder"

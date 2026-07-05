@@ -30,7 +30,6 @@ import {
 } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { HistoryModal } from "@/components/history-modal";
-import { CampaignStatusSelector } from "@/components/campaign-status-selector";
 import type { CampaignStatus, Role, TrackerItem } from "@/types/database";
 
 // ---------------------------------------------------------------------------
@@ -1121,20 +1120,6 @@ export function TrackerWorkspace({
       <header className="sticky top-0 z-10 h-16 border-b border-border bg-card/80 backdrop-blur-md flex items-center justify-between px-8">
         <h2 className="text-lg font-bold text-foreground">Tracker</h2>
         <div className="flex items-center gap-3">
-          {userRole === "admin" && (
-            <CampaignStatusSelector
-              campaignId={campaignId}
-              currentStatus={campaignStatus}
-            />
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setHistoryOpen(true)}
-            className="border-border text-muted-foreground hover:text-foreground"
-          >
-            History
-          </Button>
           {!isReadOnly && isDirty && (
             <Button
               size="sm"
@@ -1241,6 +1226,27 @@ export function TrackerWorkspace({
               </div>
             </div>
           </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setHistoryOpen(true)}
+            className="border-border text-muted-foreground hover:text-foreground shrink-0 self-start"
+          >
+            History
+          </Button>
+        </div>
+      )}
+
+      {topLevelItems.length === 0 && (
+        <div className="flex justify-end">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setHistoryOpen(true)}
+            className="border-border text-muted-foreground hover:text-foreground"
+          >
+            History
+          </Button>
         </div>
       )}
 

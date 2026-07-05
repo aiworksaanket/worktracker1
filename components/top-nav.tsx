@@ -26,7 +26,7 @@ export function TopNav({ trackerCampaignId, profile }: Props) {
       match: /^\/campaign-builder|^\/campaign-types/,
     },
     {
-      label: "Work Tracker",
+      label: "Tracker",
       href: trackerCampaignId ? `/campaigns/${trackerCampaignId}` : "/campaign-builder",
       match: /^\/campaigns\//,
     },
