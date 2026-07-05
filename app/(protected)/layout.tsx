@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 
 import { getSessionProfile } from "@/lib/auth";
 import { AppSidebar } from "@/components/app-sidebar";
+import { PageTransition } from "@/components/page-transition";
 
 /**
  * Protected layout for all authenticated app routes.
@@ -30,7 +31,7 @@ export default async function ProtectedLayout({
     <div className="flex h-screen overflow-hidden bg-background">
       <AppSidebar profile={profile} />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-        {children}
+        <PageTransition>{children}</PageTransition>
       </div>
     </div>
   );

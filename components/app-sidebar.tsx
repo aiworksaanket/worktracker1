@@ -80,7 +80,7 @@ export function AppSidebar({ profile }: Props) {
               key={label}
               href={href}
               className={cn(
-                "flex items-center gap-3 rounded px-4 py-1.5 text-sm font-semibold transition-colors",
+                "flex items-center gap-3 rounded px-4 py-1.5 text-sm font-semibold transition-[color,background-color] duration-150 ease-out",
                 active
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"

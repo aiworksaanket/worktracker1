@@ -219,7 +219,7 @@ const DASHBOARD_CELL_SUMMARY =
 
 /** Individual card chrome (separate panels, tight grid spacing). */
 const DASHBOARD_CARD =
-  "overflow-hidden rounded-lg border border-border bg-card shadow-sm";
+  "motion-card-hover overflow-hidden rounded-lg border border-border bg-card shadow-sm";
 
 const DASHBOARD_GRID =
   "flex min-h-0 flex-col gap-1.5 md:h-full md:overflow-hidden md:gap-1.5";

@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { CAMPAIGN_TZ } from "@/lib/timeline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -292,9 +293,11 @@ export function HistoryModal({
         </div>
 
         {loading ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">
-            Loading…
-          </p>
+          <div className="space-y-3 py-4" aria-busy="true" aria-label="Loading history">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-10 w-full" />
+            ))}
+          </div>
         ) : filteredRows.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
             {emptyMessage}

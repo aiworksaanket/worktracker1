@@ -109,7 +109,7 @@ export function PendingCreativeRequirements({
     return (
       <section className="flex flex-col gap-2">
         <SectionHeader />
-        <div className="rounded-lg border border-border bg-card px-6 py-10 text-center shadow-sm">
+        <div className="rounded-lg border border-border bg-card px-6 py-10 text-center shadow-sm motion-card-hover">
           <p className="text-sm text-muted-foreground">
             All creatives received for this campaign.
           </p>

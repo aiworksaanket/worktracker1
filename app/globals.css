@@ -3,6 +3,7 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant motion-reduce (@media (prefers-reduced-motion: reduce));
 
 @theme inline {
   --color-background: var(--background);
@@ -126,5 +127,62 @@
   }
   html {
     @apply font-sans;
+  }
+}
+
+@layer utilities {
+  @keyframes page-enter {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 7px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  .animate-page-enter {
+    animation: page-enter 170ms ease-out both;
+  }
+
+  @keyframes tracker-enter {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .animate-tracker-enter {
+    animation: tracker-enter 180ms ease-out both;
+  }
+
+  .motion-card-hover {
+    @apply transition-[transform,box-shadow] duration-150 ease-out will-change-transform;
+  }
+
+  .motion-card-hover:hover {
+    @apply -translate-y-0.5 shadow-md;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .animate-page-enter {
+      animation: none;
+    }
+
+    .animate-tracker-enter {
+      animation: none;
+    }
+
+    .motion-card-hover {
+      transition: none;
+    }
+
+    .motion-card-hover:hover {
+      transform: none;
+      box-shadow: inherit;
+    }
   }
 }

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getSessionProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { TrackerWorkspace, type StructureData } from "@/components/tracker-workspace";
+import { TrackerPageEnter } from "@/components/tracker-page-enter";
 import type { Campaign, Language, Nameplate, TrackerItem } from "@/types/database";
 
 type StructureRow = {
@@ -167,18 +168,20 @@ export default async function CampaignDetailPage({
   );
 
   return (
-    <TrackerWorkspace
-      campaignName={campaign.name}
-      campaignId={id}
-      userRole={session?.profile.role ?? "team"}
-      campaignStatus={campaign.status}
-      structures={structureData}
-      allTrackerItems={allTrackerItems ?? []}
-      nameplateNames={nameplateNames}
-      languageCodes={languageCodes}
-      campaignTypeName={campaignTypeName}
-      campaignTypeLinks={campaignTypeLinks}
-      regionParents={regionParents}
-    />
+    <TrackerPageEnter>
+      <TrackerWorkspace
+        campaignName={campaign.name}
+        campaignId={id}
+        userRole={session?.profile.role ?? "team"}
+        campaignStatus={campaign.status}
+        structures={structureData}
+        allTrackerItems={allTrackerItems ?? []}
+        nameplateNames={nameplateNames}
+        languageCodes={languageCodes}
+        campaignTypeName={campaignTypeName}
+        campaignTypeLinks={campaignTypeLinks}
+        regionParents={regionParents}
+      />
+    </TrackerPageEnter>
   );
 }
