@@ -804,6 +804,19 @@ function ValidationIssueRow({
   );
 }
 
+// ─── Timeline preview layout (formatting only — not generation logic) ─────────
+
+/** Level 1: main tactic title — flush left. */
+const TIMELINE_TITLE_CLASS =
+  "text-[15px] font-bold underline underline-offset-2 leading-snug pl-0 ml-0 mb-4";
+
+/** Level 2: numbered region block — one indent from the title. */
+const TIMELINE_REGION_CLASS = "pl-6 text-[13px] leading-normal";
+
+/** Level 3: nameplate bullets — two indents below the title; blank line below region header. */
+const TIMELINE_NAMEPLATE_LIST_CLASS =
+  "list-disc list-outside pl-12 ml-0 mt-4 mb-0 flex flex-col gap-0 font-normal text-[13px] leading-normal marker:text-foreground";
+
 // ─── Tactic report ────────────────────────────────────────────────────────────
 
 function TacticView({
@@ -834,15 +847,18 @@ function TacticView({
               d.tactics[tacticIndex].title = e.target.value;
             })
           }
-          className="w-full text-[15px] font-bold underline underline-offset-2 bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none mb-3"
+          className={cn(
+            "w-full bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none font-bold underline underline-offset-2",
+            TIMELINE_TITLE_CLASS,
+          )}
         />
       ) : (
-        <p className="text-[15px] font-bold underline underline-offset-2 text-foreground mb-3 break-words">
+        <p className={cn(TIMELINE_TITLE_CLASS, "text-foreground break-words")}>
           {tactic.title}
         </p>
       )}
 
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col space-y-4 pl-0 ml-0">
         {tactic.regions.map((block, ri) => (
           <RegionView
             key={block.id}
@@ -908,15 +924,16 @@ function RegionView({
     <div
       id={regionElId}
       className={cn(
+        TIMELINE_REGION_CLASS,
         "text-foreground transition-colors",
         regionHit && !highlightedField && "rounded bg-primary/8"
       )}
     >
-      {/* Region header: numbered, bold heading + date label */}
-      <div className="flex flex-wrap items-start gap-x-1.5 gap-y-1 font-bold">
-        <span className="text-sm shrink-0 tabular-nums">{regionIndex + 1}.</span>
+      {/* Level 2 — numbered region; heading bold, date normal weight */}
+      <div className="flex flex-wrap items-start gap-x-1 gap-y-0.5">
+        <span className="shrink-0 tabular-nums font-bold">{regionIndex + 1}.</span>
         {isEditing ? (
-          <>
+          <span className="inline-flex flex-wrap items-start gap-x-1 gap-y-0.5 min-w-0 flex-1">
             <input
               value={block.heading}
               onChange={(e) =>
@@ -925,14 +942,14 @@ function RegionView({
                 })
               }
               className={cn(
-                "text-sm font-bold border-b outline-none min-w-[140px]",
+                "text-[13px] font-bold border-b outline-none min-w-[140px]",
                 regionHit && highlightedField === "heading"
                   ? "border-solid border-destructive/60 bg-destructive/5"
                   : "bg-transparent border-dashed border-border/60 focus:border-primary"
               )}
               placeholder="Region (Sub Regions)"
             />
-            <span>:</span>
+            <span className="font-bold">:</span>
             <input
               value={block.dateLabel}
               onChange={(e) =>
@@ -941,7 +958,7 @@ function RegionView({
                 })
               }
               className={cn(
-                "text-sm font-bold border-b outline-none min-w-[180px]",
+                "text-[13px] font-normal border-b outline-none min-w-[180px]",
                 regionHit && highlightedField === "dateLabel"
                   ? "border-solid border-destructive/60 bg-destructive/5"
                   : "bg-transparent border-dashed border-border/60 focus:border-primary"
@@ -965,16 +982,21 @@ function RegionView({
                 })
               }
             />
-          </>
+          </span>
         ) : (
-          <span className="text-sm break-words">
-            <span className={cn(regionHit && highlightedField === "heading" && FH)}>
+          <span className="break-words min-w-0">
+            <span className={cn("font-bold", regionHit && highlightedField === "heading" && FH)}>
               {block.heading}
             </span>
             {block.dateLabel ? (
               <>
-                :{" "}
-                <span className={cn("whitespace-nowrap", regionHit && highlightedField === "dateLabel" && FH)}>
+                <span className="font-bold">: </span>
+                <span
+                  className={cn(
+                    "font-normal whitespace-nowrap",
+                    regionHit && highlightedField === "dateLabel" && FH
+                  )}
+                >
                   {block.dateLabel}
                 </span>
               </>
@@ -983,8 +1005,8 @@ function RegionView({
         )}
       </div>
 
-      {/* Rows — solid bullet prefix */}
-      <ul className="list-none pl-0 mt-1 flex flex-col gap-0.5 font-normal">
+      {/* Level 3 — solid bullets; aligned indent under region header */}
+      <ul className={TIMELINE_NAMEPLATE_LIST_CLASS}>
         {block.rows.map((row, ri) => {
           const rowHit = highlightedId === `row-${row.id}`;
           return (
@@ -1009,7 +1031,7 @@ function RegionView({
         <button
           type="button"
           onClick={addTimelineLine}
-          className="ml-4 mt-1.5 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground font-normal"
+          className="pl-[4.5rem] mt-1.5 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground font-normal"
         >
           + Add Timeline Line
         </button>
@@ -1093,13 +1115,10 @@ function RowView({
       <li
         id={`row-${row.id}`}
         className={cn(
-          "text-sm text-foreground transition-colors flex gap-1.5 pl-4",
+          "text-[13px] text-foreground transition-colors leading-snug",
           isHighlighted && !hf && "rounded -mx-1 px-1 bg-primary/8"
         )}
       >
-        <span className="shrink-0" aria-hidden="true">
-          •
-        </span>
         <span className="inline min-w-0">
           {/* Nameplates */}
           <span className={cn(isHighlighted && hf === "nameplates" && FH)}>
@@ -1145,13 +1164,10 @@ function RowView({
     <li
       id={`row-${row.id}`}
       className={cn(
-        "text-sm transition-colors flex gap-1.5 pl-4",
+        "text-[13px] transition-colors leading-snug",
         isHighlighted && !highlightedField && "rounded -mx-1 px-1 bg-primary/8"
       )}
     >
-      <span className="shrink-0 self-start pt-0.5" aria-hidden="true">
-        •
-      </span>
       <div className="flex flex-wrap items-start gap-x-1.5 gap-y-1 w-full min-w-0">
         {/* Nameplates — grows to fill available width */}
         <input

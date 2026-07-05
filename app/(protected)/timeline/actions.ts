@@ -6,7 +6,9 @@ import { createClient } from "@/lib/supabase/server";
 import { goLiveDateToIso } from "@/lib/go-live-date";
 import {
   buildTimelineReport,
+  formatCampaignLabelWithYear,
   nameplateLangConfigKey,
+  resolveCampaignYear,
   type Coverage,
   type TimelineEvent,
   type TimelineReport,
@@ -81,14 +83,20 @@ export async function generateTimeline(
     // 1. Resolve campaigns in scope.
     let campaignQuery = supabase
       .from("campaigns")
-      .select("id, name, campaign_type");
+      .select("id, name, campaign_type, start_date, end_date");
     if (filters.campaignId) {
       campaignQuery = campaignQuery.eq("id", filters.campaignId);
     } else if (filters.campaignType) {
       campaignQuery = campaignQuery.eq("campaign_type", filters.campaignType);
     }
     const { data: campaigns, error: campErr } = await campaignQuery.returns<
-      { id: string; name: string; campaign_type: string }[]
+      {
+        id: string;
+        name: string;
+        campaign_type: string;
+        start_date: string | null;
+        end_date: string | null;
+      }[]
     >();
     if (campErr) return { ok: false, error: campErr.message };
     if (!campaigns || campaigns.length === 0) {
@@ -215,13 +223,19 @@ export async function generateTimeline(
       });
     }
 
-    // 7. Campaign label for the title.
+    // 7. Campaign label for the title (include year after month when missing).
+    const eventDayKeys = scopedLive.map((it) => it.go_live_date!);
     const onlyCampaign = filters.campaignId
       ? campaignById.get(filters.campaignId)
       : campaigns.length === 1
       ? campaigns[0]
       : null;
-    const campaignLabel = onlyCampaign ? onlyCampaign.name : `${campaignType} (All Campaigns)`;
+    const campaignLabel = onlyCampaign
+      ? formatCampaignLabelWithYear(
+          onlyCampaign.name,
+          resolveCampaignYear(onlyCampaign, eventDayKeys),
+        )
+      : `${campaignType} (All Campaigns)`;
 
     const report = buildTimelineReport(events, Array.from(coverageMap.values()), {
       campaignLabel,

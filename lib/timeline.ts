@@ -106,6 +106,50 @@ function buildTitle(campaignLabel: string, tacticName: string): string {
   return `${TITLE_PREFIX}${campaignLabel} - ${tacticTitleLabel(tacticName)}${TITLE_SUFFIX}`;
 }
 
+const MONTH_PATTERN =
+  /\b(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b/i;
+
+/** True when the label already contains a 4-digit year. */
+export function campaignLabelHasYear(name: string): boolean {
+  return /\b(19|20)\d{2}\b/.test(name);
+}
+
+/**
+ * Append or insert the campaign year for timeline titles, e.g.
+ * "ITTT July" → "ITTT July 2026". Skips when a year is already present.
+ */
+export function formatCampaignLabelWithYear(name: string, year: number): string {
+  const trimmed = name.trim();
+  if (!trimmed || campaignLabelHasYear(trimmed)) return trimmed;
+
+  const monthMatch = trimmed.match(MONTH_PATTERN);
+  if (monthMatch && monthMatch.index !== undefined) {
+    const insertAt = monthMatch.index + monthMatch[0].length;
+    return `${trimmed.slice(0, insertAt)} ${year}${trimmed.slice(insertAt)}`.trim();
+  }
+
+  return `${trimmed} ${year}`;
+}
+
+/** Prefer campaign dates; fall back to earliest live-event year. */
+export function resolveCampaignYear(
+  campaign: { start_date: string | null; end_date: string | null },
+  eventDayKeys: string[] = []
+): number {
+  for (const iso of [campaign.start_date, campaign.end_date]) {
+    if (!iso) continue;
+    const y = Number(iso.slice(0, 4));
+    if (y >= 2000 && y <= 2100) return y;
+  }
+
+  const eventYears = eventDayKeys
+    .map((k) => Number(k.slice(0, 4)))
+    .filter((y) => y >= 2000 && y <= 2100);
+  if (eventYears.length > 0) return Math.min(...eventYears);
+
+  return new Date().getFullYear();
+}
+
 // ─── Timezone constant ────────────────────────────────────────────────────────
 
 /** All campaign dates use Eastern Canada time (covers ON, QC, ATL markets). */

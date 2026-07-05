@@ -28,17 +28,20 @@ function rowText(row: ReportRow): string {
   return `${row.nameplates}${langs}${date}`;
 }
 
-function regionText(block: ReportRegionBlock): string {
+function regionText(block: ReportRegionBlock, index: number): string {
   const out: string[] = [];
   const date = block.dateLabel ? `: ${block.dateLabel}` : "";
-  out.push(`• ${block.heading}${date}`);
-  for (const row of block.rows) out.push(`    ○ ${rowText(row)}`);
+  out.push(`${index + 1}. ${block.heading}${date}`);
+  for (const row of block.rows) out.push(`    • ${rowText(row)}`);
   return out.join("\n");
 }
 
 function tacticText(tactic: TacticReport): string {
   const out: string[] = [tactic.title, ""];
-  for (const block of tactic.regions) out.push(regionText(block));
+  for (let i = 0; i < tactic.regions.length; i++) {
+    out.push(regionText(tactic.regions[i], i));
+    if (i < tactic.regions.length - 1) out.push("");
+  }
   return out.join("\n");
 }
 
@@ -51,24 +54,24 @@ export function reportToPlainText(report: TimelineReport): string {
 function rowHtml(row: ReportRow): string {
   const langs = row.languages ? ` (${esc(row.languages)})` : "";
   const date = row.date ? ` - ${esc(row.date)}` : "";
-  return `<li style="margin:1px 0;">${esc(row.nameplates)}${langs}${date}</li>`;
+  return `<li style="margin:0;line-height:1.35;">${esc(row.nameplates)}${langs}${date}</li>`;
 }
 
-function regionHtml(block: ReportRegionBlock): string {
+function regionHtml(block: ReportRegionBlock, index: number): string {
   const date = block.dateLabel ? `: ${esc(block.dateLabel)}` : "";
   const rows = block.rows.map(rowHtml).join("");
   return (
-    `<li style="margin:2px 0;font-weight:bold;">${esc(block.heading)}${date}` +
-    `<ul style="list-style-type:circle;margin:0 0 2px 0;padding-left:28px;font-weight:normal;">${rows}</ul>` +
+    `<li style="margin:0 0 14px 0;font-weight:bold;line-height:1.35;">${index + 1}. ${esc(block.heading)}${date}` +
+    `<ul style="list-style-type:disc;margin:2px 0 0 0;padding-left:20px;font-weight:normal;">${rows}</ul>` +
     `</li>`
   );
 }
 
 function tacticHtml(tactic: TacticReport): string {
-  const regions = tactic.regions.map(regionHtml).join("");
+  const regions = tactic.regions.map((block, i) => regionHtml(block, i)).join("");
   return (
-    `<p style="margin:14px 0 4px 0;"><b><u><span style="font-size:15px;">${esc(tactic.title)}</span></u></b></p>` +
-    `<ul style="list-style-type:disc;margin:0;padding-left:20px;">${regions}</ul>`
+    `<p style="margin:0 0 16px 0;line-height:1.35;"><b><u><span style="font-size:15px;">${esc(tactic.title)}</span></u></b></p>` +
+    `<ol style="margin:0;padding-left:0;list-style:none;">${regions}</ol>`
   );
 }
 

@@ -12,10 +12,7 @@ export default function CampaignBuilderLayout({
         <h2 className="text-lg font-bold text-foreground">Campaign Builder</h2>
       </header>
 
-      {/* Tab navigation sits below the header, aligned to page content width */}
-      <div className="mx-auto w-full max-w-[1100px] px-8 pt-8">
-        <CampaignBuilderNav />
-      </div>
+      <CampaignBuilderNav />
 
       {children}
     </div>
