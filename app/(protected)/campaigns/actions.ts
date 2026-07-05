@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AuthorizationError, requireAdmin } from "@/lib/auth";
 import { deleteCampaignCascade } from "@/lib/campaign-delete";
 import { pruneCampaignStructuresForRegions } from "@/lib/region-structure-cleanup";
+import { syncCampaignStructureChildren } from "@/lib/sync-campaign-structure";
 import { deleteNameplateCascade } from "@/lib/nameplate-delete";
 import { DEFAULT_VARIANT } from "@/lib/variants";
 import type { Nameplate } from "@/types/database";
@@ -27,15 +28,11 @@ function revalidateNameplateLibraryPaths() {
  * the future RLS hardening pass.
  *
  * Authorization runs under the caller's Supabase session, so database RLS still
- * applies as a second layer. Because the structure/tracker tables currently
- * have INSERT/UPDATE policies but no DELETE policy, generation is written to be
- * idempotent and additive (it never depends on a DELETE succeeding):
+ * applies as a second layer. Generation syncs structures to the builder config:
  *   - structures are upserted on their unique key
- *   - languages/nameplates insert only the rows that are missing
- *   - tracker items are upserted on uniq_campaign_tracker_item_v2
- *     (campaign_structure_id, nameplate_id, language_id) with ignoreDuplicates
- * Once the DELETE policies are added in the RLS pass, replace-semantics
- * (removing de-selected items) can be layered on without changing callers.
+ *   - languages/nameplates are replaced (removed when deselected)
+ *   - stale tracker items are deleted; remaining rows are upserted on
+ *     uniq_campaign_tracker_item_v2 with ignoreDuplicates (preserves status)
  */
 
 function toErrorMessage(error: unknown): string {
@@ -243,89 +240,21 @@ export async function generateCampaignStructures(
       const structureId = structure.id;
       structureCount++;
 
-      // 2. Languages — additive: insert only the ones not already present.
-      //    (DELETE has no RLS policy yet, so we never rely on removing rows.)
-      const { data: existingLangs } = await supabase
-        .from("campaign_structure_languages")
-        .select("language_id")
-        .eq("campaign_structure_id", structureId)
-        .returns<{ language_id: string }[]>();
-
-      const haveLangs = new Set((existingLangs ?? []).map((r) => r.language_id));
-      const langsToInsert = node.languageIds.filter((id) => !haveLangs.has(id));
-
-      if (langsToInsert.length > 0) {
-        const { error: langError } = await supabase
-          .from("campaign_structure_languages")
-          .insert(
-            langsToInsert.map((language_id) => ({
-              campaign_structure_id: structureId,
-              language_id,
-            }))
-          );
-        if (langError) {
-          return {
-            ok: false,
-            error: `Failed to save languages for ${node.region}: ${langError.message}`,
-          };
-        }
-      }
-
-      // 3. Nameplates — additive, same approach.
-      const { data: existingNps } = await supabase
-        .from("campaign_structure_nameplates")
-        .select("nameplate_id")
-        .eq("campaign_structure_id", structureId)
-        .returns<{ nameplate_id: string }[]>();
-
-      const haveNps = new Set((existingNps ?? []).map((r) => r.nameplate_id));
-      const npsToInsert = node.nameplateIds.filter((id) => !haveNps.has(id));
-
-      if (npsToInsert.length > 0) {
-        const { error: npError } = await supabase
-          .from("campaign_structure_nameplates")
-          .insert(
-            npsToInsert.map((nameplate_id) => ({
-              campaign_structure_id: structureId,
-              nameplate_id,
-            }))
-          );
-        if (npError) {
-          return {
-            ok: false,
-            error: `Failed to save nameplates for ${node.region}: ${npError.message}`,
-          };
-        }
-      }
-
-      // 4. Tracker items — one per (nameplate × language), upserted on the
-      //    live unique index so re-running generation is idempotent and
-      //    preserves any existing status (ignoreDuplicates).
-      const trackerRows = node.nameplateIds.flatMap((nameplateId) =>
-        node.languageIds.map((languageId) => ({
-          campaign_structure_id: structureId,
-          campaign_id: campaignId,
-          nameplate_id: nameplateId,
-          language_id: languageId,
-          status: "pending" as const,
-        }))
+      const syncResult = await syncCampaignStructureChildren(
+        supabase,
+        structureId,
+        campaignId,
+        node.languageIds,
+        node.nameplateIds,
       );
-
-      if (trackerRows.length > 0) {
-        const { error: trackerError } = await supabase
-          .from("campaign_tracker_items")
-          .upsert(trackerRows, {
-            onConflict: "campaign_structure_id,nameplate_id,language_id",
-            ignoreDuplicates: true,
-          });
-        if (trackerError) {
-          return {
-            ok: false,
-            error: `Failed to generate tracker items for ${node.region}: ${trackerError.message}`,
-          };
-        }
-        trackerItemCount += trackerRows.length;
+      if (!syncResult.ok) {
+        return {
+          ok: false,
+          error: `Failed to sync structure for ${node.region}: ${syncResult.error}`,
+        };
       }
+
+      trackerItemCount += node.nameplateIds.length * node.languageIds.length;
     }
 
     if (structureCount === 0) {

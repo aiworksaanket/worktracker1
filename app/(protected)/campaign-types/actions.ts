@@ -288,81 +288,80 @@ export async function saveCampaignTypeTemplate(
         };
       }
 
-      // Tactic-language defaults: replace per (region, tactic, variant).
-      for (const { tacticId, variant: rawVariant, languageIds } of region.tacticLanguages) {
-        const vr = rawVariant?.trim() || DEFAULT_VARIANT;
+      // Tactic-language defaults: replace the full set for this region so stale
+      // tactic/variant rows (e.g. removed languages) do not survive a save.
+      const { error: clearLangError } = await supabase
+        .from("campaign_type_region_tactic_languages")
+        .delete()
+        .eq("campaign_type_region_id", regionRow.id);
 
-        const { error: delLangError } = await supabase
+      if (clearLangError) {
+        return {
+          ok: false,
+          error: `Failed to update languages for "${name}": ${clearLangError.message}`,
+        };
+      }
+
+      const langRows = region.tacticLanguages.flatMap(
+        ({ tacticId, variant: rawVariant, languageIds }) => {
+          const vr = rawVariant?.trim() || DEFAULT_VARIANT;
+          return languageIds.map((language_id) => ({
+            campaign_type_region_id: regionRow.id,
+            tactic_id: tacticId,
+            variant: vr,
+            language_id,
+          }));
+        },
+      );
+
+      if (langRows.length > 0) {
+        const { error: insLangError } = await supabase
           .from("campaign_type_region_tactic_languages")
-          .delete()
-          .eq("campaign_type_region_id", regionRow.id)
-          .eq("tactic_id", tacticId)
-          .eq("variant", vr);
+          .insert(langRows);
 
-        if (delLangError) {
+        if (insLangError) {
           return {
             ok: false,
-            error: `Failed to update languages for "${name}": ${delLangError.message}`,
+            error: `Failed to set languages for "${name}": ${insLangError.message}`,
           };
-        }
-
-        if (languageIds.length > 0) {
-          const { error: insLangError } = await supabase
-            .from("campaign_type_region_tactic_languages")
-            .insert(
-              languageIds.map((language_id) => ({
-                campaign_type_region_id: regionRow.id,
-                tactic_id: tacticId,
-                variant: vr,
-                language_id,
-              }))
-            );
-
-          if (insLangError) {
-            return {
-              ok: false,
-              error: `Failed to set languages for "${name}": ${insLangError.message}`,
-            };
-          }
         }
       }
 
-      // Tactic-nameplate defaults: replace per (region, tactic, variant).
-      for (const { tacticId, variant: rawVariant, nameplateIds } of region.tacticNameplates) {
-        const vr = rawVariant?.trim() || DEFAULT_VARIANT;
+      // Tactic-nameplate defaults: replace the full set for this region.
+      const { error: clearNpError } = await supabase
+        .from("campaign_type_region_tactic_nameplates")
+        .delete()
+        .eq("campaign_type_region_id", regionRow.id);
 
-        const { error: delNpError } = await supabase
+      if (clearNpError) {
+        return {
+          ok: false,
+          error: `Failed to update nameplates for "${name}": ${clearNpError.message}`,
+        };
+      }
+
+      const npRows = region.tacticNameplates.flatMap(
+        ({ tacticId, variant: rawVariant, nameplateIds }) => {
+          const vr = rawVariant?.trim() || DEFAULT_VARIANT;
+          return nameplateIds.map((nameplate_id) => ({
+            campaign_type_region_id: regionRow.id,
+            tactic_id: tacticId,
+            variant: vr,
+            nameplate_id,
+          }));
+        },
+      );
+
+      if (npRows.length > 0) {
+        const { error: insNpError } = await supabase
           .from("campaign_type_region_tactic_nameplates")
-          .delete()
-          .eq("campaign_type_region_id", regionRow.id)
-          .eq("tactic_id", tacticId)
-          .eq("variant", vr);
+          .insert(npRows);
 
-        if (delNpError) {
+        if (insNpError) {
           return {
             ok: false,
-            error: `Failed to update nameplates for "${name}": ${delNpError.message}`,
+            error: `Failed to save nameplates for "${name}": ${insNpError.message}`,
           };
-        }
-
-        if (nameplateIds.length > 0) {
-          const { error: insNpError } = await supabase
-            .from("campaign_type_region_tactic_nameplates")
-            .insert(
-              nameplateIds.map((nameplate_id) => ({
-                campaign_type_region_id: regionRow.id,
-                tactic_id: tacticId,
-                variant: vr,
-                nameplate_id,
-              }))
-            );
-
-          if (insNpError) {
-            return {
-              ok: false,
-              error: `Failed to save nameplates for "${name}": ${insNpError.message}`,
-            };
-          }
         }
       }
     }

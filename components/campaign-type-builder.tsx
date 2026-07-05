@@ -26,7 +26,7 @@ import {
   saveCampaignTypeTemplate,
   type TemplateRegionInput,
 } from "@/app/(protected)/campaign-types/actions";
-import { generateCampaignStructures } from "@/app/(protected)/campaigns/actions";
+import { generateCampaignStructures, type GenerateNodeInput } from "@/app/(protected)/campaigns/actions";
 import { orderTactics } from "@/lib/campaign-templates";
 import { filterAvailableNameplates, mergeNameplate } from "@/lib/nameplates";
 import { regionHasLanguages } from "@/lib/tactic-languages";
@@ -66,6 +66,25 @@ type LocalRegion = {
    */
   tacticNameplateIds: Map<string, Set<string>>;
 };
+
+function buildGenerateNodes(regions: LocalRegion[]): GenerateNodeInput[] {
+  const nodes: GenerateNodeInput[] = [];
+  for (const region of regions) {
+    for (const [key, npSet] of region.tacticNameplateIds) {
+      if (npSet.size === 0) continue;
+      const parsed = parseVariantKey(key);
+      if (!parsed) continue;
+      nodes.push({
+        region: region.region_name,
+        tacticId: parsed.tacticId,
+        variant: parsed.variant,
+        languageIds: Array.from(region.tacticLangIds.get(key) ?? []),
+        nameplateIds: Array.from(npSet),
+      });
+    }
+  }
+  return nodes;
+}
 
 /** When the builder is opened from the Campaign Workspace. */
 export type CampaignContext = {
@@ -1072,23 +1091,10 @@ export function CampaignTypeBuilder({
     setIsGenerating(true);
 
     try {
-      const nodes: { region: string; tacticId: string; variant: string; languageIds: string[]; nameplateIds: string[] }[] = [];
-      for (const region of regions) {
-        for (const [key, npSet] of region.tacticNameplateIds) {
-          if (npSet.size === 0) continue;
-          const parsed = parseVariantKey(key);
-          if (!parsed) continue;
-          nodes.push({
-            region: region.region_name,
-            tacticId: parsed.tacticId,
-            variant: parsed.variant,
-            languageIds: Array.from(region.tacticLangIds.get(key) ?? []),
-            nameplateIds: Array.from(npSet),
-          });
-        }
-      }
-
-      const result = await generateCampaignStructures(campaign.id, nodes);
+      const result = await generateCampaignStructures(
+        campaign.id,
+        buildGenerateNodes(regions),
+      );
 
       if (!result.ok) {
         setGenerateError(result.error);
@@ -1146,13 +1152,27 @@ export function CampaignTypeBuilder({
 
     const result = await saveCampaignTypeTemplate(campaignType.id, payload);
 
-    setIsSaving(false);
-
     if (!result.ok) {
+      setIsSaving(false);
       setSaveError(result.error);
       return;
     }
 
+    if (campaign && (campaign.structureCount ?? 0) > 0) {
+      const syncResult = await generateCampaignStructures(
+        campaign.id,
+        buildGenerateNodes(regions),
+      );
+      if (!syncResult.ok) {
+        setIsSaving(false);
+        setSaveError(
+          `Template saved, but Work Tracker sync failed: ${syncResult.error}`,
+        );
+        return;
+      }
+    }
+
+    setIsSaving(false);
     setIsDirty(false);
     setSaveSuccess(true);
     router.refresh();
