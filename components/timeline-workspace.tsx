@@ -379,7 +379,7 @@ export function TimelineWorkspace({
             </div>
 
             {/* Start date */}
-            <div className="w-36 shrink-0 pr-6">
+            <div className="w-44 shrink-0 pr-6">
               <Field label="Start Date">
                 <Input
                   type="date"
@@ -392,7 +392,7 @@ export function TimelineWorkspace({
             </div>
 
             {/* End date */}
-            <div className="w-36 shrink-0 pr-6">
+            <div className="w-44 shrink-0 pr-6">
               <Field label="End Date">
                 <Input
                   type="date"

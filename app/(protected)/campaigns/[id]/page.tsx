@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
 
+import { getSessionProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { TrackerWorkspace, type StructureData } from "@/components/tracker-workspace";
-import type { Campaign, Language, Nameplate, Profile, TrackerItem } from "@/types/database";
+import type { Campaign, Language, Nameplate, TrackerItem } from "@/types/database";
 
 type StructureRow = {
   id: string;
@@ -24,15 +25,11 @@ export default async function CampaignDetailPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const session = await getSessionProfile();
 
   // ── Round 1 (parallel) ────────────────────────────────────────────────────
   const [
     { data: campaign },
-    { data: profile },
     { data: structures },
     { data: allLanguages },
     { data: allNameplates },
@@ -45,12 +42,6 @@ export default async function CampaignDetailPage({
       .eq("id", id)
       .single()
       .returns<Campaign>(),
-    supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", user!.id)
-      .single()
-      .returns<Pick<Profile, "role">>(),
     supabase
       .from("campaign_structures")
       .select("id, region_name, tactic_id, variant, tactics(name)")
@@ -179,7 +170,7 @@ export default async function CampaignDetailPage({
     <TrackerWorkspace
       campaignName={campaign.name}
       campaignId={id}
-      userRole={profile?.role ?? "team"}
+      userRole={session?.profile.role ?? "team"}
       campaignStatus={campaign.status}
       structures={structureData}
       allTrackerItems={allTrackerItems ?? []}

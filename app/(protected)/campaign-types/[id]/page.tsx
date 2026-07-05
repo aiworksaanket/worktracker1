@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { getSessionProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { variantKey } from "@/lib/variants";
 import { buildTacticLangIdsForRegion } from "@/lib/tactic-languages";
@@ -12,7 +13,6 @@ import type {
   CampaignTypeRegionTacticNameplate,
   Language,
   Nameplate,
-  Profile,
   Tactic,
 } from "@/types/database";
 
@@ -23,14 +23,10 @@ export default async function CampaignTypeDetailPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const session = await getSessionProfile();
 
   const [
     { data: campaignType },
-    { data: profile },
     { data: allLanguages },
     { data: allNameplates },
     { data: allTactics },
@@ -42,12 +38,6 @@ export default async function CampaignTypeDetailPage({
       .eq("id", id)
       .single()
       .returns<CampaignType>(),
-    supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", user!.id)
-      .single()
-      .returns<Pick<Profile, "role">>(),
     supabase
       .from("languages")
       .select("*")
@@ -151,7 +141,7 @@ export default async function CampaignTypeDetailPage({
         allLanguages={allLanguages ?? []}
         allNameplates={allNameplates ?? []}
         allTactics={tactics}
-        userRole={profile?.role ?? "team"}
+        userRole={session?.profile.role ?? "team"}
       />
     </div>
   );

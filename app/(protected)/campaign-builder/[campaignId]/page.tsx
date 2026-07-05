@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 
+import { getSessionProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { variantKey } from "@/lib/variants";
 import { buildTacticLangIdsForRegion } from "@/lib/tactic-languages";
@@ -13,7 +14,6 @@ import type {
   CampaignTypeRegionTacticNameplate,
   Language,
   Nameplate,
-  Profile,
   Tactic,
 } from "@/types/database";
 
@@ -24,15 +24,11 @@ export default async function CampaignWorkspacePage({
 }) {
   const { campaignId } = await params;
   const supabase = await createClient();
+  const session = await getSessionProfile();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  // ── Round 1: campaign + user profile + global libraries in parallel ─────────
+  // ── Round 1: campaign + global libraries in parallel ─────────
   const [
     { data: campaign },
-    { data: profile },
     { data: allLanguages },
     { data: allNameplates },
     { data: allTactics },
@@ -44,12 +40,6 @@ export default async function CampaignWorkspacePage({
       .eq("id", campaignId)
       .single()
       .returns<Campaign>(),
-    supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", user!.id)
-      .single()
-      .returns<Pick<Profile, "role">>(),
     supabase
       .from("languages")
       .select("*")
@@ -200,7 +190,7 @@ export default async function CampaignWorkspacePage({
         allLanguages={allLanguages ?? []}
         allNameplates={allNameplates ?? []}
         allTactics={tactics}
-        userRole={profile?.role ?? "team"}
+        userRole={session?.profile.role ?? "team"}
         campaign={{
           id: campaign.id,
           name: campaign.name,

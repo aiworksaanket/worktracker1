@@ -1,15 +1,10 @@
 import { notFound } from "next/navigation";
 
+import { getSessionProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { resolveCampaignTypeTemplate } from "@/lib/templates";
 import { StructureBuilderV2 } from "@/components/structure-builder-v2";
-import type {
-  Campaign,
-  Language,
-  Nameplate,
-  Profile,
-  Tactic,
-} from "@/types/database";
+import type { Campaign, Language, Nameplate, Tactic } from "@/types/database";
 
 type StructureRow = {
   id: string;
@@ -26,15 +21,11 @@ export default async function BuilderV2Page({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const session = await getSessionProfile();
 
   // ── Round 1 (parallel) ────────────────────────────────────────────────────
   const [
     { data: campaign },
-    { data: profile },
     { data: tactics },
     { data: allLanguages },
     { data: allNameplates },
@@ -46,12 +37,6 @@ export default async function BuilderV2Page({
       .eq("id", id)
       .single()
       .returns<Campaign>(),
-    supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", user!.id)
-      .single()
-      .returns<Pick<Profile, "role">>(),
     supabase
       .from("tactics")
       .select("*")
@@ -142,7 +127,7 @@ export default async function BuilderV2Page({
         tactics={tactics ?? []}
         allLanguages={allLanguages ?? []}
         allNameplates={allNameplates ?? []}
-        userRole={profile?.role ?? "team"}
+        userRole={session?.profile.role ?? "team"}
         existingStructures={existingStructures}
         templateRegions={templateRegions}
       />

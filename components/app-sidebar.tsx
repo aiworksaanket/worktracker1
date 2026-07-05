@@ -15,7 +15,6 @@ import { LogoutButton } from "@/components/logout-button";
 import type { Profile } from "@/types/database";
 
 type Props = {
-  trackerCampaignId: string | null;
   profile: Profile | null;
 };
 
@@ -28,8 +27,8 @@ const links = [
   },
   {
     label: "Tracker",
-    href: null as string | null,
-    match: /^\/campaigns\//,
+    href: "/tracker",
+    match: /^\/tracker|^\/campaigns\//,
     icon: ClipboardList,
   },
   {
@@ -46,7 +45,7 @@ const links = [
   },
 ] as const;
 
-export function AppSidebar({ trackerCampaignId, profile }: Props) {
+export function AppSidebar({ profile }: Props) {
   const pathname = usePathname();
 
   const initials =
@@ -74,18 +73,12 @@ export function AppSidebar({ trackerCampaignId, profile }: Props) {
 
       <nav className="flex flex-1 flex-col gap-1 px-3 py-4">
         {links.map(({ label, href, match, icon: Icon }) => {
-          const resolvedHref =
-            label === "Tracker"
-              ? trackerCampaignId
-                ? `/campaigns/${trackerCampaignId}`
-                : "/campaign-builder"
-              : href!;
           const active = match.test(pathname);
 
           return (
             <Link
               key={label}
-              href={resolvedHref}
+              href={href}
               className={cn(
                 "flex items-center gap-3 rounded px-4 py-1.5 text-sm font-semibold transition-colors",
                 active
