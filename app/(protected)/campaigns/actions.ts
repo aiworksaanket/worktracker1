@@ -276,6 +276,9 @@ export async function generateCampaignStructures(
 
     revalidatePath(`/campaigns/${campaignId}`);
     revalidatePath(`/campaigns/${campaignId}/builder`);
+    revalidatePath("/campaign-builder");
+    revalidatePath("/campaign-builder", "layout");
+    revalidatePath(`/campaign-builder/${campaignId}`);
     revalidatePath("/dashboard");
     revalidatePath("/");
 

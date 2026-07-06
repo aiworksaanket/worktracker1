@@ -86,6 +86,51 @@ function buildGenerateNodes(regions: LocalRegion[]): GenerateNodeInput[] {
   return nodes;
 }
 
+function buildTemplatePayloadFromRegions(
+  regions: LocalRegion[],
+): TemplateRegionInput[] {
+  return regions.map((r) => {
+    const tacticNameplates: {
+      tacticId: string;
+      variant: string;
+      nameplateIds: string[];
+    }[] = [];
+    const tacticLanguages: {
+      tacticId: string;
+      variant: string;
+      languageIds: string[];
+    }[] = [];
+
+    for (const [key, npIds] of r.tacticNameplateIds) {
+      const parsed = parseVariantKey(key);
+      if (!parsed) continue;
+      tacticNameplates.push({
+        tacticId: parsed.tacticId,
+        variant: parsed.variant,
+        nameplateIds: Array.from(npIds),
+      });
+    }
+
+    for (const [key, langIds] of r.tacticLangIds) {
+      const parsed = parseVariantKey(key);
+      if (!parsed) continue;
+      tacticLanguages.push({
+        tacticId: parsed.tacticId,
+        variant: parsed.variant,
+        languageIds: Array.from(langIds),
+      });
+    }
+
+    return {
+      region_name: r.region_name,
+      parent_region_name: r.parent_region_name,
+      sort_order: r.sort_order,
+      tacticLanguages,
+      tacticNameplates,
+    };
+  });
+}
+
 /** When the builder is opened from the Campaign Workspace. */
 export type CampaignContext = {
   id: string;
@@ -1091,25 +1136,44 @@ export function CampaignTypeBuilder({
     setIsGenerating(true);
 
     try {
+      const payload = buildTemplatePayloadFromRegions(regions);
+
+      const saveResult = await saveCampaignTypeTemplate(
+        campaignType.id,
+        payload,
+        campaign.id,
+      );
+
+      if (!saveResult.ok) {
+        setGenerateError(saveResult.error);
+        setShowGenerateDialog(false);
+        return;
+      }
+
       const result = await generateCampaignStructures(
         campaign.id,
         buildGenerateNodes(regions),
       );
 
       if (!result.ok) {
-        setGenerateError(result.error);
+        setGenerateError(
+          `Template saved, but Work Tracker sync failed: ${result.error}`,
+        );
         setShowGenerateDialog(false);
         return;
       }
 
       setShowGenerateDialog(false);
+      setIsDirty(false);
+      setSaveSuccess(true);
+      router.refresh();
       router.push(`/campaigns/${campaign.id}`);
     } catch {
       setGenerateError("Generation failed. Please try again.");
     } finally {
       setIsGenerating(false);
     }
-  }, [campaign, regions, router]);
+  }, [campaign, campaignType.id, regions, router]);
 
   // ── Save ───────────────────────────────────────────────────────────────────
 
@@ -1117,40 +1181,13 @@ export function CampaignTypeBuilder({
     setSaveError(null);
     setIsSaving(true);
 
-    const payload: TemplateRegionInput[] = regions.map((r) => {
-      const tacticNameplates: { tacticId: string; variant: string; nameplateIds: string[] }[] = [];
-      const tacticLanguages: { tacticId: string; variant: string; languageIds: string[] }[] = [];
+    const payload = buildTemplatePayloadFromRegions(regions);
 
-      for (const [key, npIds] of r.tacticNameplateIds) {
-        const parsed = parseVariantKey(key);
-        if (!parsed) continue;
-        tacticNameplates.push({
-          tacticId: parsed.tacticId,
-          variant: parsed.variant,
-          nameplateIds: Array.from(npIds),
-        });
-      }
-
-      for (const [key, langIds] of r.tacticLangIds) {
-        const parsed = parseVariantKey(key);
-        if (!parsed) continue;
-        tacticLanguages.push({
-          tacticId: parsed.tacticId,
-          variant: parsed.variant,
-          languageIds: Array.from(langIds),
-        });
-      }
-
-      return {
-        region_name: r.region_name,
-        parent_region_name: r.parent_region_name,
-        sort_order: r.sort_order,
-        tacticLanguages,
-        tacticNameplates,
-      };
-    });
-
-    const result = await saveCampaignTypeTemplate(campaignType.id, payload);
+    const result = await saveCampaignTypeTemplate(
+      campaignType.id,
+      payload,
+      campaign?.id,
+    );
 
     if (!result.ok) {
       setIsSaving(false);

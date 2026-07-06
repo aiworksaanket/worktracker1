@@ -229,7 +229,8 @@ export type TemplateRegionInput = {
  */
 export async function saveCampaignTypeTemplate(
   campaignTypeId: string,
-  regions: TemplateRegionInput[]
+  regions: TemplateRegionInput[],
+  campaignId?: string,
 ): Promise<ActionResult> {
   try {
     await requireAdmin();
@@ -407,6 +408,10 @@ export async function saveCampaignTypeTemplate(
 
     revalidatePath(`/campaign-types/${campaignTypeId}`);
     revalidatePath("/campaign-builder");
+    revalidatePath("/campaign-builder", "layout");
+    if (campaignId) {
+      revalidatePath(`/campaign-builder/${campaignId}`);
+    }
     revalidatePath("/dashboard");
     revalidatePath("/");
     return { ok: true };
