@@ -1,12 +1,10 @@
 import { redirect } from "next/navigation";
 
 /**
- * V1 Structure Builder — retired.
+ * V1 Structure Builder route — retired.
  *
- * The template-driven V2 Structure Builder at /campaigns/[id]/builder is the
- * only supported builder going forward. All navigation that previously linked
- * here is updated to point to the V2 route. Any bookmarks to this URL are
- * transparently forwarded.
+ * Campaign structure editing lives at /campaign-builder/[campaignId].
+ * Bookmarks to this URL are forwarded directly to the Campaign Builder workspace.
  */
 export default async function LegacyStructurePage({
   params,
@@ -14,5 +12,5 @@ export default async function LegacyStructurePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  redirect(`/campaigns/${id}/builder`);
+  redirect(`/campaign-builder/${id}`);
 }
