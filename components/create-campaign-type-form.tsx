@@ -51,7 +51,11 @@ export function CreateCampaignTypeForm() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
-        render={<Button type="button">Create Campaign Type</Button>}
+        render={
+          <Button type="button" variant="outline" size="sm">
+            Create Campaign Type
+          </Button>
+        }
       />
       <DialogContent>
         <DialogHeader>

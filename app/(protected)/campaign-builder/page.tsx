@@ -286,7 +286,6 @@ function CampaignRow({
           /* Draft — primary is Configure Structure */
           <Button nativeButton={false}
             render={<Link href={`/campaign-builder/${campaign.id}`}>Configure Structure</Link>}
-            className="bg-primary text-primary-foreground hover:bg-primary/90"
           />
         )}
         {isAdmin && (

@@ -407,9 +407,10 @@ export function TimelineWorkspace({
             {/* Generate button + event count */}
             <div className="flex items-center gap-3 shrink-0 self-end">
               <Button
+                variant="outline"
                 onClick={handleGenerate}
                 disabled={isPending || !campaignType}
-                className="bg-primary text-primary-foreground hover:bg-primary/90"
+                className="h-auto py-1.5"
               >
                 {isPending ? "Generating…" : "Generate Timeline"}
               </Button>
@@ -587,7 +588,6 @@ export function TimelineWorkspace({
           </DialogHeader>
           <div className="flex flex-col gap-2 pt-2">
             <Button
-              className="bg-primary text-primary-foreground hover:bg-primary/90"
               onClick={() => {
                 handleUpdateChanges();
                 setShowUnsavedDialog(false);

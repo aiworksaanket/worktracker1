@@ -1303,7 +1303,7 @@ export function CampaignTypeBuilder({
               onClick={() => setShowGenerateDialog(true)}
               disabled={regions.length === 0 || isGenerating}
               size="sm"
-              className="bg-primary text-primary-foreground hover:bg-primary/90 font-bold"
+              className="font-bold"
             >
               {isGenerating
                 ? isGenerated
@@ -1741,7 +1741,7 @@ export function CampaignTypeBuilder({
               <Button
                 onClick={handleGenerate}
                 disabled={isGenerating || configuredTacticCount === 0}
-                className="bg-primary text-primary-foreground hover:bg-primary/90 font-bold"
+                className="font-bold"
               >
                 {isGenerating
                   ? isGenerated

@@ -26,7 +26,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "transform-gpu bg-primary text-primary-foreground transition-[transform,box-shadow,filter,background-color] duration-150 ease-out hover:brightness-[1.04] hover:shadow-sm active:scale-[0.98] active:translate-y-0 motion-reduce:transform-none motion-reduce:active:scale-100",
+          "transform-gpu bg-action text-action-foreground transition-[transform,box-shadow,filter,background-color] duration-150 ease-out hover:brightness-[1.08] hover:shadow-sm active:scale-[0.98] active:translate-y-0 motion-reduce:transform-none motion-reduce:active:scale-100",
         outline:
           "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground active:not-aria-[haspopup]:translate-y-px dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
         secondary:

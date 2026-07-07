@@ -36,6 +36,8 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-action-foreground: var(--action-foreground);
+  --color-action: var(--action);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -58,6 +60,8 @@
   --popover-foreground: #191c1e;
   --primary: #8b0000;
   --primary-foreground: #ffffff;
+  --action: #191c1e;
+  --action-foreground: #ffffff;
   --secondary: #f2f4f6;
   --secondary-foreground: #191c1e;
   --muted: #eceef0;
@@ -93,6 +97,8 @@
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.922 0 0);
   --primary-foreground: oklch(0.205 0 0);
+  --action: oklch(0.922 0 0);
+  --action-foreground: oklch(0.205 0 0);
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
@@ -159,14 +165,6 @@
     animation: tracker-enter 180ms ease-out both;
   }
 
-  .motion-card-hover {
-    @apply transition-[transform,box-shadow] duration-150 ease-out will-change-transform;
-  }
-
-  .motion-card-hover:hover {
-    @apply -translate-y-0.5 shadow-md;
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .animate-page-enter {
       animation: none;
@@ -174,15 +172,6 @@
 
     .animate-tracker-enter {
       animation: none;
-    }
-
-    .motion-card-hover {
-      transition: none;
-    }
-
-    .motion-card-hover:hover {
-      transform: none;
-      box-shadow: inherit;
     }
   }
 }

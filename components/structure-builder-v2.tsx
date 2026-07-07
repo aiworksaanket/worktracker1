@@ -528,7 +528,6 @@ function QuickCreateNameplate({
             type="submit"
             size="sm"
             disabled={saving}
-            className="bg-primary text-primary-foreground hover:bg-primary/90"
           >
             {saving ? "Saving…" : "Save"}
           </Button>
@@ -831,7 +830,7 @@ function PreviewBar({
         <Button
           onClick={onGenerate}
           disabled={!canGenerate || isGenerating || stats.structures === 0}
-          className="bg-primary text-primary-foreground hover:bg-primary/90 font-bold"
+            className="font-bold"
         >
           {isGenerating ? "Generating…" : "Generate Campaign"}
         </Button>
@@ -1013,7 +1012,6 @@ export function StructureBuilderV2(props: Props) {
           <Button
             size="sm"
             onClick={() => router.push(`/campaign-builder/${campaign.id}`)}
-            className="bg-primary text-primary-foreground hover:bg-primary/90"
           >
             Open Campaign Builder
           </Button>
@@ -1076,7 +1074,7 @@ export function StructureBuilderV2(props: Props) {
           <Button
             onClick={handleGenerate}
             disabled={isGenerating}
-            className="shrink-0 bg-primary text-primary-foreground hover:bg-primary/90 font-bold"
+            className="shrink-0 font-bold"
           >
             {isGenerating ? "Generating…" : "Generate Campaign"}
           </Button>

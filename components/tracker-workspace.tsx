@@ -418,10 +418,10 @@ function DroppableColumn({
         isOver && !dateEditActive && "bg-muted/60 ring-2 ring-primary ring-offset-2"
       )}
     >
-      <div className="flex flex-col gap-3 border-b border-border pb-3">
-        <div className="flex items-center gap-3">
-          <h2 className="text-base font-bold text-foreground">{label}</h2>
-          <span className="px-2 py-0.5 rounded bg-muted text-[11px] font-bold text-muted-foreground">
+      <div className="flex flex-col gap-3">
+        <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border">
+          <h2 className="text-base font-bold leading-none text-foreground">{label}</h2>
+          <span className="rounded bg-muted px-2 py-0.5 text-[11px] font-bold leading-none text-muted-foreground">
             {count} items
           </span>
           {showGoLiveEditor &&
@@ -526,9 +526,11 @@ function ReadOnlyColumn({
   const count = groups.reduce((sum, g) => sum + g.languages.length, 0);
   return (
     <div className="flex flex-col gap-3 rounded-lg p-3">
-      <div className="flex items-center gap-3 border-b border-border pb-3">
-        <h2 className="text-base font-bold text-foreground">{label}</h2>
-        <span className="px-2 py-0.5 rounded bg-muted text-[11px] font-bold text-muted-foreground">{count} items</span>
+      <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border">
+        <h2 className="text-base font-bold leading-none text-foreground">{label}</h2>
+        <span className="rounded bg-muted px-2 py-0.5 text-[11px] font-bold leading-none text-muted-foreground">
+          {count} items
+        </span>
       </div>
       {groups.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
@@ -1125,7 +1127,6 @@ export function TrackerWorkspace({
               size="sm"
               onClick={() => { void executeSave(); }}
               disabled={isSaving}
-              className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
               {isSaving ? "Saving\u2026" : `Update (${statusOverrides.size})`}
             </Button>

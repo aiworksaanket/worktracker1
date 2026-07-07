@@ -73,7 +73,7 @@ export function Sidebar({
               className={cn(
                 "flex items-center gap-3 rounded-md px-2 py-2 text-sm font-medium transition-colors",
                 active
-                  ? "bg-primary text-primary-foreground"
+                  ? "bg-sidebar-primary text-sidebar-primary-foreground"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
             >

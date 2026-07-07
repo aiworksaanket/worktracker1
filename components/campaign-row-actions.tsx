@@ -39,7 +39,7 @@ export function CampaignRowActions({
   return (
     <>
       <Button
-        variant="destructive"
+        variant="outline"
         onClick={() => {
           setError(null);
           setConfirmOpen(true);

@@ -118,7 +118,7 @@ export function CampaignTypeRowActions({
           {active ? "Deactivate" : "Reactivate"}
         </Button>
         <Button
-          variant="destructive"
+          variant="outline"
           onClick={() => {
             setRowError(null);
             setDeleteOpen(true);
