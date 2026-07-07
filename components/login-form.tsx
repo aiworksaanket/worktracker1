@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 
 import {
@@ -12,11 +13,10 @@ import {
   setSessionOnlyCookie,
 } from "@/lib/auth/remember-me";
 import { createLoginClient } from "@/lib/supabase/login-client";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { cn } from "@/lib/utils";
+
+const BRAND_RED = "#8b0000";
 
 /**
  * Reusable email/password login form (Client Component).
@@ -69,44 +69,69 @@ export function LoginForm() {
 
   return (
     <div
-      className={cn(
-        "relative z-10 w-full max-w-[420px]",
-        "animate-in fade-in slide-in-from-bottom-2 duration-500 fill-mode-both"
-      )}
+      className="relative z-10 w-[620px] max-w-[92vw] max-lg:w-[min(92vw,540px)]"
+      style={{ flexShrink: 0 }}
     >
-      <div className="rounded-2xl border border-border bg-card px-8 py-10 shadow-[0_10px_40px_-12px_rgba(25,28,30,0.12)] sm:px-10 sm:py-12">
-        {/* Avatar placeholder */}
-        <div className="mb-8 flex flex-col items-center">
-          <div className="flex h-[4.5rem] w-[4.5rem] items-center justify-center rounded-full bg-muted">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-8 w-8 text-muted-foreground"
+      <div
+        className="bg-white"
+        style={{
+          padding: "40px 52px 44px",
+          borderRadius: "6px",
+          boxShadow: "0 10px 25px rgba(0,0,0,0.1)",
+        }}
+      >
+        {/* Logo section */}
+        <div className="mb-6 flex flex-col items-center text-center">
+          <div className="flex items-center gap-3">
+            <Image
+              src="/worktracker-logo.png"
+              alt=""
+              width={52}
+              height={52}
+              priority
+              className="h-[52px] w-[52px] shrink-0 object-contain"
               aria-hidden="true"
+            />
+            <span
+              style={{
+                fontSize: "30px",
+                fontWeight: 600,
+                color: "#191c1e",
+                lineHeight: 1.1,
+              }}
             >
-              <path d="M20 21a8 8 0 0 0-16 0" />
-              <circle cx="12" cy="8" r="4" />
-            </svg>
+              WorkTracker
+            </span>
           </div>
-          <div className="mt-3 h-0.5 w-9 rounded-full bg-primary" aria-hidden="true" />
         </div>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="email" className="sr-only">
+        <form onSubmit={handleSubmit}>
+          <div style={{ marginBottom: "16px" }}>
+            <Label
+              htmlFor="email"
+              style={{
+                display: "block",
+                marginBottom: "9px",
+                fontSize: "14px",
+                fontWeight: 600,
+                color: "#191c1e",
+              }}
+            >
               Email
             </Label>
             <div className="relative">
               <Mail
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute top-1/2 -translate-y-1/2"
                 strokeWidth={1.75}
                 aria-hidden="true"
+                style={{
+                  left: "14px",
+                  width: "16px",
+                  height: "16px",
+                  color: "#808080",
+                }}
               />
-              <Input
+              <input
                 id="email"
                 type="email"
                 autoComplete="email"
@@ -114,22 +139,50 @@ export function LoginForm() {
                 placeholder="Email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="h-11 rounded-xl border-input bg-card pl-10 text-sm transition-shadow focus-visible:ring-primary/20"
+                style={{
+                  width: "100%",
+                  height: "49px",
+                  paddingLeft: "41px",
+                  paddingRight: "14px",
+                  fontSize: "14px",
+                  fontWeight: 400,
+                  color: "#191c1e",
+                  backgroundColor: "#ffffff",
+                  border: "1px solid #d9d9d9",
+                  borderRadius: "4px",
+                  outline: "none",
+                  boxShadow: "0 1px 2px rgba(0,0,0,0.03)",
+                }}
               />
             </div>
           </div>
 
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="password" className="sr-only">
+          <div style={{ marginBottom: "16px" }}>
+            <Label
+              htmlFor="password"
+              style={{
+                display: "block",
+                marginBottom: "9px",
+                fontSize: "14px",
+                fontWeight: 600,
+                color: "#191c1e",
+              }}
+            >
               Password
             </Label>
             <div className="relative">
               <Lock
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute top-1/2 -translate-y-1/2"
                 strokeWidth={1.75}
                 aria-hidden="true"
+                style={{
+                  left: "14px",
+                  width: "16px",
+                  height: "16px",
+                  color: "#808080",
+                }}
               />
-              <Input
+              <input
                 id="password"
                 type={showPassword ? "text" : "password"}
                 autoComplete="current-password"
@@ -137,53 +190,102 @@ export function LoginForm() {
                 placeholder="Password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="h-11 rounded-xl border-input bg-card pl-10 pr-10 text-sm transition-shadow focus-visible:ring-primary/20"
+                style={{
+                  width: "100%",
+                  height: "49px",
+                  paddingLeft: "41px",
+                  paddingRight: "41px",
+                  fontSize: "14px",
+                  fontWeight: 400,
+                  color: "#191c1e",
+                  backgroundColor: "#ffffff",
+                  border: "1px solid #d9d9d9",
+                  borderRadius: "4px",
+                  outline: "none",
+                  boxShadow: "0 1px 2px rgba(0,0,0,0.03)",
+                }}
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="absolute top-1/2 -translate-y-1/2"
+                style={{
+                  right: "13px",
+                  padding: 0,
+                  border: "none",
+                  background: "transparent",
+                  cursor: "pointer",
+                  color: "#808080",
+                  display: "flex",
+                  alignItems: "center",
+                }}
                 aria-label={showPassword ? "Hide password" : "Show password"}
               >
                 {showPassword ? (
-                  <EyeOff className="h-4 w-4" strokeWidth={1.75} />
+                  <EyeOff style={{ width: "16px", height: "16px" }} strokeWidth={1.75} />
                 ) : (
-                  <Eye className="h-4 w-4" strokeWidth={1.75} />
+                  <Eye style={{ width: "16px", height: "16px" }} strokeWidth={1.75} />
                 )}
               </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <Checkbox
-              id="remember-me"
-              checked={rememberMe}
-              onCheckedChange={(checked) =>
-                setRememberMe(checked === true)
-              }
-              className="border-primary data-checked:border-primary"
-            />
-            <Label
-              htmlFor="remember-me"
-              className="cursor-pointer text-sm font-medium text-muted-foreground"
-            >
-              Remember me
-            </Label>
+          <div
+            className="flex items-center"
+            style={{ marginBottom: "20px", minHeight: "22px" }}
+          >
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="remember-me"
+                checked={rememberMe}
+                onCheckedChange={(checked) => setRememberMe(checked === true)}
+                className="border-[#8b0000] data-checked:border-[#8b0000] data-checked:bg-[#8b0000]"
+              />
+              <Label
+                htmlFor="remember-me"
+                className="cursor-pointer"
+                style={{
+                  fontSize: "14px",
+                  fontWeight: 400,
+                  color: "#45464d",
+                }}
+              >
+                Remember me
+              </Label>
+            </div>
           </div>
 
           {error ? (
-            <p className="text-sm text-destructive" role="alert">
+            <p
+              role="alert"
+              style={{
+                marginBottom: "14px",
+                fontSize: "13px",
+                color: "#ba1a1a",
+              }}
+            >
               {error}
             </p>
           ) : null}
 
-          <Button
+          <button
             type="submit"
             disabled={loading}
-            className="mt-1 h-11 w-full rounded-xl bg-primary text-sm font-semibold text-primary-foreground transition-all hover:bg-primary/90 hover:shadow-md active:scale-[0.99] disabled:opacity-60"
+            style={{
+              width: "100%",
+              height: "47px",
+              border: "none",
+              borderRadius: "4px",
+              backgroundColor: BRAND_RED,
+              color: "#ffffff",
+              fontSize: "15px",
+              fontWeight: 600,
+              cursor: loading ? "not-allowed" : "pointer",
+              opacity: loading ? 0.65 : 1,
+            }}
           >
             {loading ? "Signing in..." : "Sign In"}
-          </Button>
+          </button>
         </form>
       </div>
     </div>
