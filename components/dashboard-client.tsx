@@ -391,7 +391,7 @@ function CampaignPacingCard() {
       <SectionLabel>Campaign Pacing</SectionLabel>
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <span className="rounded-md border border-dashed border-border bg-muted/40 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-          Under Process
+          Under Progress
         </span>
       </div>
     </section>
