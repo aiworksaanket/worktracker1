@@ -7,12 +7,15 @@ import { goLiveDateToIso } from "@/lib/go-live-date";
 import {
   buildTimelineReport,
   formatCampaignLabelWithYear,
+  headingScopeKey,
   languageSortRank,
   nameplateLangConfigKey,
   resolveCampaignYear,
   stripAudience,
   structureNameplateOrderKey,
+  structureSiblingsKey,
   type Coverage,
+  type HeadingLiveStatus,
   type TimelineEvent,
   type TimelineReport,
 } from "@/lib/timeline";
@@ -30,9 +33,8 @@ import {
  * → campaign_structures (region_name, tactic_id). Region parent / ordering
  * come from the campaign-type template (campaign_type_regions).
  *
- * "Fully Live by X" vs "X onwards" needs the TOTAL number of tracker items per
- * (tactic, region) and how many have reached the target status — so we also
- * load every tracker item for the in-scope structures (coverage).
+ * "Fully Live by X" vs "X onwards" uses all tracker items under each region
+ * heading scope (total items, live count, and distinct go-live dates).
  */
 
 export type TimelineFilters = {
@@ -353,11 +355,30 @@ export async function generateTimeline(
         )
       : `${campaignType} (All Campaigns)`;
 
+    // Structure siblings per (campaign, tactic, parent) — geography for headings.
+    const structureLeavesByKey = buildStructureLeavesByKey(
+      structures ?? [],
+      campaignById,
+      regionParentsByType,
+      regionOrder
+    );
+
+    // Live status per region heading scope — drives "Fully Live by" vs "onwards".
+    const headingLiveStatusByKey = buildHeadingLiveStatusByKey(
+      items ?? [],
+      structureById,
+      campaignById,
+      regionParentsByType,
+      status
+    );
+
     const report = buildTimelineReport(events, Array.from(coverageMap.values()), {
       campaignLabel,
       regionOrder,
       configuredLangsByKey,
       nameplateOrderByKey,
+      structureLeavesByKey,
+      headingLiveStatusByKey,
     });
 
     return { ok: true, report, eventCount: events.length };
@@ -397,4 +418,91 @@ async function resolveRegions(
     regionOrder[r.region_name] = r.sort_order;
   }
   return { regionParents, regionOrder };
+}
+
+/** Leaf regions in generated structure grouped by parent (campaign_structures + template). */
+function buildStructureLeavesByKey(
+  structures: StructureRow[],
+  campaignById: Map<string, { campaign_type: string }>,
+  regionParentsByType: Map<string, Record<string, string | null>>,
+  regionOrder: Record<string, number>
+): Map<string, string[]> {
+  const leavesByKey = new Map<string, Set<string>>();
+
+  for (const st of structures) {
+    const campaign = campaignById.get(st.campaign_id);
+    if (!campaign) continue;
+    const parents = regionParentsByType.get(campaign.campaign_type) ?? {};
+    const parent = parents[st.region_name];
+    if (!parent) continue;
+
+    const key = structureSiblingsKey(st.campaign_id, st.tactic_id, parent);
+    if (!leavesByKey.has(key)) leavesByKey.set(key, new Set());
+    leavesByKey.get(key)!.add(st.region_name);
+  }
+
+  const result = new Map<string, string[]>();
+  for (const [key, leaves] of leavesByKey) {
+    result.set(
+      key,
+      [...leaves].sort(
+        (a, b) =>
+          (regionOrder[a] ?? Number.MAX_SAFE_INTEGER) -
+          (regionOrder[b] ?? Number.MAX_SAFE_INTEGER)
+      )
+    );
+  }
+  return result;
+}
+
+/** Tracker live counts and go-live dates per region heading scope. */
+function buildHeadingLiveStatusByKey(
+  items: ItemRow[],
+  structureById: Map<string, StructureRow>,
+  campaignById: Map<string, { campaign_type: string }>,
+  regionParentsByType: Map<string, Record<string, string | null>>,
+  status: string
+): Map<string, HeadingLiveStatus> {
+  const accum = new Map<
+    string,
+    { total: number; live: number; liveDates: Set<string> }
+  >();
+
+  for (const it of items) {
+    const st = structureById.get(it.campaign_structure_id);
+    if (!st) continue;
+    const campaign = campaignById.get(it.campaign_id);
+    if (!campaign) continue;
+
+    const parent =
+      (regionParentsByType.get(campaign.campaign_type) ?? {})[st.region_name] ?? null;
+    const scopeKey = headingScopeKey(
+      it.campaign_id,
+      st.tactic_id,
+      parent,
+      st.region_name
+    );
+
+    let entry = accum.get(scopeKey);
+    if (!entry) {
+      entry = { total: 0, live: 0, liveDates: new Set() };
+      accum.set(scopeKey, entry);
+    }
+
+    entry.total += 1;
+    if (it.status === status && it.go_live_date) {
+      entry.live += 1;
+      entry.liveDates.add(it.go_live_date);
+    }
+  }
+
+  const result = new Map<string, HeadingLiveStatus>();
+  for (const [key, entry] of accum) {
+    result.set(key, {
+      total: entry.total,
+      live: entry.live,
+      liveDates: [...entry.liveDates].sort(),
+    });
+  }
+  return result;
 }

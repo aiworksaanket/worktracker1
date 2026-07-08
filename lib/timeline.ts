@@ -41,9 +41,8 @@ export type TimelineEvent = {
 };
 
 /**
- * Per (tactic, leaf-region) coverage used to decide "Fully Live by" vs
- * "onwards": how many tracker items exist in total vs how many have reached
- * the target status.
+ * Per (tactic, leaf-region) coverage: how many tracker items exist in total
+ * vs how many have reached the target status.
  */
 export type Coverage = {
   tacticId: string;
@@ -51,6 +50,58 @@ export type Coverage = {
   total: number;
   reached: number;
 };
+
+/** How region headings are grouped under a parent label. */
+export type TimelineRegionRule = "combined" | "separate" | "standalone";
+
+/**
+ * Permanent Timeline heading rules per parent region group.
+ * Geography comes from campaign structure — never from row signatures.
+ */
+export const TIMELINE_REGION_RULES: Record<string, TimelineRegionRule> = {
+  PRA: "combined",
+  PAC: "combined",
+  CEN: "separate",
+};
+
+export function timelineRegionRule(parent: string | null): TimelineRegionRule {
+  if (!parent) return "standalone";
+  return TIMELINE_REGION_RULES[parent] ?? "standalone";
+}
+
+/** Live-status scope for one region heading (all tracker items under that heading). */
+export type HeadingLiveStatus = {
+  total: number;
+  live: number;
+  /** Distinct YYYY-MM-DD go-live dates among live items. */
+  liveDates: string[];
+};
+
+/** Key for structure sibling lists: campaign + tactic + parent. */
+export function structureSiblingsKey(
+  campaignId: string,
+  tacticId: string,
+  parent: string
+): string {
+  return `${campaignId}\u0000${tacticId}\u0000${parent}`;
+}
+
+/** Key for heading-level live status lookups. */
+export function headingScopeKey(
+  campaignId: string,
+  tacticId: string,
+  regionParent: string | null,
+  regionLeaf: string
+): string {
+  const rule = timelineRegionRule(regionParent);
+  if (rule === "standalone") {
+    return `${campaignId}\u0000${tacticId}\u0000\u0000${regionLeaf}`;
+  }
+  if (rule === "separate") {
+    return `${campaignId}\u0000${tacticId}\u0000${regionParent}\u0000${regionLeaf}`;
+  }
+  return `${campaignId}\u0000${tacticId}\u0000${regionParent}\u0000`;
+}
 
 // ─── Editable report model ───────────────────────────────────────────────────
 
@@ -363,6 +414,7 @@ type BuiltRow = {
 };
 
 type SubBlock = {
+  campaignId: string;
   tacticId: string;
   tacticName: string;
   regionParent: string | null;
@@ -394,6 +446,16 @@ export function buildTimelineReport(
      * (Campaign Builder order). Key: structureId + nameplate name.
      */
     nameplateOrderByKey?: Map<string, number>;
+    /**
+     * Ordered leaf regions per (campaign, tactic, parent) from campaign_structures.
+     * Key: structureSiblingsKey(campaignId, tacticId, parent).
+     */
+    structureLeavesByKey?: Map<string, string[]>;
+    /**
+     * Live tracker counts and go-live dates per region heading scope.
+     * Key: headingScopeKey(...).
+     */
+    headingLiveStatusByKey?: Map<string, HeadingLiveStatus>;
   }
 ): TimelineReport {
   // De-dupe to the latest event per tracker item (an item may go live twice).
@@ -434,6 +496,7 @@ export function buildTimelineReport(
     const days = rows.map((r) => r.dayKey).sort();
     const cov = coverageByKey.get(key);
     subBlocks.push({
+      campaignId: sample.campaignId,
       tacticId: sample.tacticId,
       tacticName: sample.tacticName,
       regionParent: sample.regionParent,
@@ -461,65 +524,83 @@ export function buildTimelineReport(
     .map((blocks) => ({
       id: nextId("tac"),
       title: buildTitle(options.campaignLabel, blocks[0].tacticName),
-      regions: buildRegionBlocks(blocks, options.regionOrder),
+      regions: buildRegionBlocks(blocks, options.regionOrder, {
+        structureLeavesByKey: options.structureLeavesByKey,
+        headingLiveStatusByKey: options.headingLiveStatusByKey,
+      }),
     }));
 
   return { generatedAt: new Date().toISOString(), tactics };
 }
 
 /**
- * Combine sub-regions that share an identical row signature under one header,
- * and produce ordered region blocks with the correct date label.
+ * Group sub-blocks into region headings using campaign structure geography.
+ * Row content is unchanged — only headings and date labels are assigned here.
  */
 function buildRegionBlocks(
   blocks: SubBlock[],
-  regionOrder: Record<string, number>
+  regionOrder: Record<string, number>,
+  options: {
+    structureLeavesByKey?: Map<string, string[]>;
+    headingLiveStatusByKey?: Map<string, HeadingLiveStatus>;
+  }
 ): ReportRegionBlock[] {
-  // Partition: blocks with a parent are combinable; top-level regions stand alone.
-  const combineGroups = new Map<string, SubBlock[]>(); // key = parent\0signature
-  const standalone: SubBlock[] = [];
+  const result: Array<{ order: number; block: ReportRegionBlock }> = [];
+  const combinedGroups = new Map<string, SubBlock[]>();
 
   for (const sb of blocks) {
-    if (sb.regionParent) {
-      const key = `${sb.regionParent}\u0000${sb.signature}`;
-      if (!combineGroups.has(key)) combineGroups.set(key, []);
-      combineGroups.get(key)!.push(sb);
-    } else {
-      standalone.push(sb);
+    const rule = timelineRegionRule(sb.regionParent);
+
+    if (rule === "combined" && sb.regionParent) {
+      const key = `${sb.campaignId}\u0000${sb.tacticId}\u0000${sb.regionParent}`;
+      if (!combinedGroups.has(key)) combinedGroups.set(key, []);
+      combinedGroups.get(key)!.push(sb);
+      continue;
     }
-  }
 
-  const result: Array<{ order: number; block: ReportRegionBlock }> = [];
+    const heading =
+      rule === "separate" && sb.regionParent
+        ? `${sb.regionParent} (${sb.regionLeaf})`
+        : sb.regionLeaf;
+    const scopeKey = headingScopeKey(
+      sb.campaignId,
+      sb.tacticId,
+      sb.regionParent,
+      sb.regionLeaf
+    );
 
-  for (const members of combineGroups.values()) {
-    const parent = members[0].regionParent!;
-    // Order sub-regions within the header by their template order.
-    const subs = members
-      .slice()
-      .sort((a, b) => orderOf(a.regionLeaf, regionOrder) - orderOf(b.regionLeaf, regionOrder))
-      .map((m) => m.regionLeaf);
-
-    const heading = `${parent} (${oxford(subs)})`;
-    const order = Math.min(...members.map((m) => orderOf(m.regionLeaf, regionOrder)));
-    result.push({
-      order,
-      block: {
-        id: nextId("reg"),
-        heading,
-        dateLabel: dateLabelFor(members),
-        rows: members[0].rows.map(toReportRow),
-      },
-    });
-  }
-
-  for (const sb of standalone) {
     result.push({
       order: orderOf(sb.regionLeaf, regionOrder),
       block: {
         id: nextId("reg"),
-        heading: sb.regionLeaf,
-        dateLabel: dateLabelFor([sb]),
+        heading,
+        dateLabel: dateLabelFor(scopeKey, options.headingLiveStatusByKey, [sb]),
         rows: sb.rows.map(toReportRow),
+      },
+    });
+  }
+
+  for (const [groupKey, members] of combinedGroups) {
+    const parts = groupKey.split("\u0000");
+    const campaignId = parts[0];
+    const tacticId = parts[1];
+    const parent = parts[2];
+    const structureKey = structureSiblingsKey(campaignId, tacticId, parent);
+    const sortedMembers = members
+      .slice()
+      .sort((a, b) => orderOf(a.regionLeaf, regionOrder) - orderOf(b.regionLeaf, regionOrder));
+    const subs =
+      options.structureLeavesByKey?.get(structureKey) ??
+      sortedMembers.map((m) => m.regionLeaf);
+    const scopeKey = headingScopeKey(campaignId, tacticId, parent, "");
+
+    result.push({
+      order: Math.min(...subs.map((s) => orderOf(s, regionOrder))),
+      block: {
+        id: nextId("reg"),
+        heading: `${parent} (${oxford(subs)})`,
+        dateLabel: dateLabelFor(scopeKey, options.headingLiveStatusByKey, sortedMembers),
+        rows: sortedMembers[0].rows.map(toReportRow),
       },
     });
   }
@@ -527,13 +608,24 @@ function buildRegionBlocks(
   return result.sort((a, b) => a.order - b.order).map((r) => r.block);
 }
 
-function dateLabelFor(members: SubBlock[]): string {
-  const allReached = members.every((m) => m.fullyReached);
-  if (allReached) {
-    const latest = members.map((m) => m.latestDay).filter(Boolean).sort();
-    const day = latest[latest.length - 1] ?? "";
-    return day ? `Fully Live by ${formatDate(day)}` : "";
+function dateLabelFor(
+  scopeKey: string,
+  headingLiveStatusByKey: Map<string, HeadingLiveStatus> | undefined,
+  members: SubBlock[]
+): string {
+  const status = headingLiveStatusByKey?.get(scopeKey);
+  if (status) {
+    const allLive = status.total > 0 && status.live >= status.total;
+    const distinctDates = [...new Set(status.liveDates)].sort();
+    if (allLive && distinctDates.length === 1) {
+      return `Fully Live by ${formatDate(distinctDates[0])}`;
+    }
+    const earliestLive = distinctDates[0];
+    if (earliestLive) {
+      return `${formatDate(earliestLive)} onwards`;
+    }
   }
+
   const earliest = members.map((m) => m.earliestDay).filter(Boolean).sort();
   const day = earliest[0] ?? "";
   return day ? `${formatDate(day)} onwards` : "";
