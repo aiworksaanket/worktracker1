@@ -1,6 +1,6 @@
 /**
- * Pending Creative Requirements — UI-only grouping for the Individual Campaign
- * Dashboard. Does not alter dashboard-stats.ts calculations.
+ * Pending Creative Requirements — UI grouping for the Individual Campaign
+ * Dashboard. Row inclusion uses isPendingCreativeWork() from dashboard-stats.ts.
  */
 
 import { OVERALL } from "@/lib/dashboard-stats";

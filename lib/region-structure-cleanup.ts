@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { DEFAULT_VARIANT } from "@/lib/variants";
 import type { Database } from "@/types/database";
 
 export type ExistingTemplateRegion = {
@@ -10,6 +11,20 @@ export type ExistingTemplateRegion = {
 export type RegionCleanupResult =
   | { ok: true }
   | { ok: false; error: string };
+
+export type StructureReconcileResult =
+  | { ok: true; removedCount: number }
+  | { ok: false; error: string };
+
+/** Stable key for a generated structure: (region_name, tactic_id, variant). */
+export function structureConfigKey(
+  regionName: string,
+  tacticId: string,
+  variant?: string | null
+): string {
+  const normalizedVariant = variant?.trim() || DEFAULT_VARIANT;
+  return `${regionName}\u0000${tacticId}\u0000${normalizedVariant}`;
+}
 
 /**
  * Region names whose generated structures should be removed when dropped from
@@ -140,4 +155,35 @@ export async function pruneCampaignStructuresForRegions(
     .map((s) => s.id);
 
   return deleteStructuresByIds(supabase, staleIds);
+}
+
+/**
+ * Remove generated structures (and cascaded children) whose
+ * (region_name, tactic_id, variant) key is not in the desired Builder set.
+ */
+export async function pruneCampaignStructuresNotInDesiredSet(
+  supabase: SupabaseClient<Database>,
+  campaignId: string,
+  desiredKeys: ReadonlySet<string>
+): Promise<StructureReconcileResult> {
+  const { data: structures, error: structFetchError } = await supabase
+    .from("campaign_structures")
+    .select("id, region_name, tactic_id, variant")
+    .eq("campaign_id", campaignId);
+
+  if (structFetchError) return { ok: false, error: structFetchError.message };
+
+  const staleIds = (structures ?? [])
+    .filter(
+      (s) =>
+        !desiredKeys.has(
+          structureConfigKey(s.region_name, s.tactic_id, s.variant)
+        )
+    )
+    .map((s) => s.id);
+
+  const deleteResult = await deleteStructuresByIds(supabase, staleIds);
+  if (!deleteResult.ok) return deleteResult;
+
+  return { ok: true, removedCount: staleIds.length };
 }

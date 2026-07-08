@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { DashboardClient } from "@/components/dashboard-client";
 import {
   normalizeStatus,
+  isPendingCreativeWork,
   type DashItem,
   type TrendCount,
 } from "@/lib/dashboard-stats";
@@ -191,7 +192,7 @@ export default async function DashboardPage() {
       tactic: s.tactic,
       status,
     });
-    if (status === "pending") {
+    if (isPendingCreativeWork(status)) {
       pendingDetails.push({
         type: s.type,
         regionParent: s.bucket,

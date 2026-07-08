@@ -5,7 +5,10 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { AuthorizationError, requireAdmin } from "@/lib/auth";
 import { deleteCampaignCascade } from "@/lib/campaign-delete";
-import { pruneCampaignStructuresForRegions } from "@/lib/region-structure-cleanup";
+import {
+  pruneCampaignStructuresNotInDesiredSet,
+  structureConfigKey,
+} from "@/lib/region-structure-cleanup";
 import { syncCampaignStructureChildren } from "@/lib/sync-campaign-structure";
 import { deleteNameplateCascade } from "@/lib/nameplate-delete";
 import { DEFAULT_VARIANT } from "@/lib/variants";
@@ -28,11 +31,11 @@ function revalidateNameplateLibraryPaths() {
  * the future RLS hardening pass.
  *
  * Authorization runs under the caller's Supabase session, so database RLS still
- * applies as a second layer. Generation syncs structures to the builder config:
- *   - structures are upserted on their unique key
- *   - languages/nameplates are replaced (removed when deselected)
- *   - stale tracker items are deleted; remaining rows are upserted on
- *     uniq_campaign_tracker_item_v2 with ignoreDuplicates (preserves status)
+ * applies as a second layer. Generation reconciles generated tables to match
+ * the Builder config:
+ *   - desired (region, tactic, variant) structures are upserted
+ *   - languages/nameplates/tracker items are synced per structure
+ *   - obsolete structures not in the desired set are deleted (cascade)
  */
 
 function toErrorMessage(error: unknown): string {
@@ -174,7 +177,7 @@ export type GenerateNodeInput = {
 };
 
 export type GenerateResult =
-  | { ok: true; structures: number; trackerItems: number }
+  | { ok: true; structures: number; trackerItems: number; removedStructures: number }
   | { ok: false; error: string };
 
 export async function generateCampaignStructures(
@@ -202,15 +205,21 @@ export async function generateCampaignStructures(
       };
     }
 
+    const activeNodes = nodes.filter((node) => node.nameplateIds.length > 0);
+
+    const desiredKeys = new Set(
+      activeNodes.map((node) =>
+        structureConfigKey(node.region, node.tacticId, node.variant)
+      )
+    );
+
     let structureCount = 0;
     let trackerItemCount = 0;
 
-    for (const node of nodes) {
-      if (node.nameplateIds.length === 0) continue;
-
+    for (const node of activeNodes) {
       const variant = node.variant?.trim() || DEFAULT_VARIANT;
 
-      // 1. Upsert the structure on its unique (campaign, tactic, region, variant) key.
+      // Upsert the structure on its unique (campaign, tactic, region, variant) key.
       const { data: structure, error: structureError } = await supabase
         .from("campaign_structures")
         .upsert(
@@ -237,12 +246,9 @@ export async function generateCampaignStructures(
         };
       }
 
-      const structureId = structure.id;
-      structureCount++;
-
       const syncResult = await syncCampaignStructureChildren(
         supabase,
-        structureId,
+        structure.id,
         campaignId,
         node.languageIds,
         node.nameplateIds,
@@ -254,21 +260,14 @@ export async function generateCampaignStructures(
         };
       }
 
+      structureCount++;
       trackerItemCount += node.nameplateIds.length * node.languageIds.length;
     }
 
-    if (structureCount === 0) {
-      return {
-        ok: false,
-        error: "Configure at least one tactic with nameplates before generating.",
-      };
-    }
-
-    const keptRegions = [...new Set(nodes.map((n) => n.region))];
-    const pruneResult = await pruneCampaignStructuresForRegions(
+    const pruneResult = await pruneCampaignStructuresNotInDesiredSet(
       supabase,
       campaignId,
-      keptRegions
+      desiredKeys
     );
     if (!pruneResult.ok) {
       return { ok: false, error: pruneResult.error };
@@ -286,6 +285,7 @@ export async function generateCampaignStructures(
       ok: true,
       structures: structureCount,
       trackerItems: trackerItemCount,
+      removedStructures: pruneResult.removedCount,
     };
   } catch (error) {
     return { ok: false, error: toErrorMessage(error) };

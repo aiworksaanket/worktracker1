@@ -8,15 +8,15 @@
  * never duplicated inside UI components.
  *
  * Status model (campaign_tracker_items.status):
- *   live              → counted as completed
- *   approval_pending  → "Pending Approval" (Social workflow intermediate state)
- *   pending           → "Pending"
+ *   live              → completed (excluded from pending creative work)
+ *   approval_pending  → still requires work (included in pending creative work)
+ *   pending           → still requires work (included in pending creative work)
  *
- * Completion is always  live / total  (approval is NOT completed).
+ * Completion metrics (donut, tactic/region overview) use live / total only.
+ * Pending Creative Requirements includes every non-live item.
  */
 
-// ─── Core shapes ──────────────────────────────────────────────────────────────
-
+/** Normalized dashboard status derived from campaign_tracker_items.status. */
 export type ItemStatus = "live" | "pending" | "approval";
 
 /** One tracker item, flattened for the dashboard. No ids — widgets only count. */
@@ -41,6 +41,19 @@ export function normalizeStatus(raw: string): ItemStatus {
   if (raw === "live") return "live";
   if (raw === "approval_pending") return "approval";
   return "pending";
+}
+
+/** Completed for completion % and go-live metrics — live only. */
+export function isCompletedForDashboard(status: ItemStatus): boolean {
+  return status === "live";
+}
+
+/**
+ * Still requires creative work — shown in Pending Creative Requirements.
+ * Includes pending and approval_pending (and any future non-live status).
+ */
+export function isPendingCreativeWork(status: ItemStatus): boolean {
+  return !isCompletedForDashboard(status);
 }
 
 // ─── Scope filtering ──────────────────────────────────────────────────────────

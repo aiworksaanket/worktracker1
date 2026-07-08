@@ -147,6 +147,31 @@ function groupByNameplate(items: FlatItem[]): TrackerGroup[] {
   }));
 }
 
+/** Keep the current tactic when switching region if it exists in the new scope. */
+function resolveTacticForRegion(
+  structures: StructureData[],
+  region: string,
+  preferredTacticId: string
+): string {
+  const seen = new Set<string>();
+  const tactics: StructureData[] = [];
+  for (const s of structures) {
+    if (s.region !== region) continue;
+    if (!seen.has(s.tacticId)) {
+      seen.add(s.tacticId);
+      tactics.push(s);
+    }
+  }
+  tactics.sort((a, b) => a.tacticName.localeCompare(b.tacticName));
+  if (
+    preferredTacticId &&
+    tactics.some((t) => t.tacticId === preferredTacticId)
+  ) {
+    return preferredTacticId;
+  }
+  return tactics[0]?.tacticId ?? "";
+}
+
 function formatPostgrestError(error: PostgrestError): string {
   return [
     error.message,
@@ -738,24 +763,12 @@ export function TrackerWorkspace({
 
   const [selectedTacticId, setSelectedTacticId] = useState<string>(() => {
     const firstStruct = structures[0];
-    return (
-      structures
-        .filter((s) => s.region === (firstStruct?.region ?? ""))
-        .sort((a, b) => a.tacticName.localeCompare(b.tacticName))[0]
-        ?.tacticId ?? ""
+    return resolveTacticForRegion(
+      structures,
+      firstStruct?.region ?? "",
+      ""
     );
   });
-
-  // When region changes, reset to first tactic in the new region.
-  // `structures` is intentionally omitted from deps — the effect should only
-  // fire on region change, not when router.refresh() produces a new array ref.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const first = structures
-      .filter((s) => s.region === selectedRegion)
-      .sort((a, b) => a.tacticName.localeCompare(b.tacticName))[0];
-    setSelectedTacticId(first?.tacticId ?? "");
-  }, [selectedRegion]);
 
   // All structures for the selected (region, tactic) — includes every variant.
   const currentStructures = useMemo(
@@ -1061,8 +1074,14 @@ export function TrackerWorkspace({
   // ── Switch-guard helpers ──────────────────────────────────────────────────
 
   function applyPendingSwitch(ps: PendingSwitch) {
-    if (ps.type === "region") setSelectedRegion(ps.value);
-    else setSelectedTacticId(ps.value);
+    if (ps.type === "region") {
+      setSelectedRegion(ps.value);
+      setSelectedTacticId((current) =>
+        resolveTacticForRegion(structures, ps.value, current)
+      );
+    } else {
+      setSelectedTacticId(ps.value);
+    }
   }
 
   function trySetRegion(region: string) {
@@ -1071,6 +1090,9 @@ export function TrackerWorkspace({
       setPendingSwitch({ type: "region", value: region });
     } else {
       setSelectedRegion(region);
+      setSelectedTacticId((current) =>
+        resolveTacticForRegion(structures, region, current)
+      );
     }
   }
 
