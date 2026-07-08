@@ -7,8 +7,11 @@ import { goLiveDateToIso } from "@/lib/go-live-date";
 import {
   buildTimelineReport,
   formatCampaignLabelWithYear,
+  languageSortRank,
   nameplateLangConfigKey,
   resolveCampaignYear,
+  stripAudience,
+  structureNameplateOrderKey,
   type Coverage,
   type TimelineEvent,
   type TimelineReport,
@@ -60,9 +63,62 @@ type ItemRow = {
   campaign_structure_id: string;
   status: string;
   go_live_date: string | null;
+  nameplate_id: string;
+  language_id: string;
   nameplates: { name: string } | null;
   languages: { code: string } | null;
 };
+
+/** Deterministic tracker-item order for timeline generation. */
+function sortTrackerItemsForTimeline(
+  items: ItemRow[],
+  structureById: Map<string, StructureRow>,
+  regionOrder: Record<string, number>,
+  nameplateOrderByKey: Map<string, number>
+): ItemRow[] {
+  return [...items].sort((a, b) => {
+    const sa = structureById.get(a.campaign_structure_id);
+    const sb = structureById.get(b.campaign_structure_id);
+    if (!sa || !sb) return a.id.localeCompare(b.id);
+
+    if (a.campaign_id !== b.campaign_id) {
+      return a.campaign_id.localeCompare(b.campaign_id);
+    }
+    if (sa.tactic_id !== sb.tactic_id) {
+      return sa.tactic_id.localeCompare(sb.tactic_id);
+    }
+
+    const regionRankA = regionOrder[sa.region_name] ?? Number.MAX_SAFE_INTEGER;
+    const regionRankB = regionOrder[sb.region_name] ?? Number.MAX_SAFE_INTEGER;
+    if (regionRankA !== regionRankB) return regionRankA - regionRankB;
+    if (sa.region_name !== sb.region_name) {
+      return sa.region_name.localeCompare(sb.region_name);
+    }
+    if (a.campaign_structure_id !== b.campaign_structure_id) {
+      return a.campaign_structure_id.localeCompare(b.campaign_structure_id);
+    }
+
+    const npA = stripAudience(a.nameplates?.name ?? "");
+    const npB = stripAudience(b.nameplates?.name ?? "");
+    const npRankA =
+      nameplateOrderByKey.get(
+        structureNameplateOrderKey(a.campaign_structure_id, npA)
+      ) ?? Number.MAX_SAFE_INTEGER;
+    const npRankB =
+      nameplateOrderByKey.get(
+        structureNameplateOrderKey(b.campaign_structure_id, npB)
+      ) ?? Number.MAX_SAFE_INTEGER;
+    if (npRankA !== npRankB) return npRankA - npRankB;
+    if (npA !== npB) return npA.localeCompare(npB);
+
+    const langRank =
+      languageSortRank(a.languages?.code ?? "") -
+      languageSortRank(b.languages?.code ?? "");
+    if (langRank !== 0) return langRank;
+
+    return a.id.localeCompare(b.id);
+  });
+}
 
 export async function generateTimeline(
   filters: TimelineFilters
@@ -112,6 +168,8 @@ export async function generateTimeline(
       .from("campaign_structures")
       .select("id, campaign_id, region_name, tactic_id, tactics(name)")
       .in("campaign_id", campaignIds)
+      .order("region_name", { ascending: true })
+      .order("tactic_id", { ascending: true })
       .returns<StructureRow[]>();
     if (structErr) return { ok: false, error: structErr.message };
 
@@ -125,15 +183,72 @@ export async function generateTimeline(
       };
     }
 
+    // Campaign Builder nameplate sequence per structure (created_at order).
+    const { data: structureNameplates, error: npOrderErr } = await supabase
+      .from("campaign_structure_nameplates")
+      .select("campaign_structure_id, nameplate_id, created_at")
+      .in("campaign_structure_id", structureIds)
+      .order("created_at", { ascending: true });
+    if (npOrderErr) return { ok: false, error: npOrderErr.message };
+
+    const structureNameplateIds = [
+      ...new Set((structureNameplates ?? []).map((row) => row.nameplate_id)),
+    ];
+    const nameplateNameById = new Map<string, string>();
+    if (structureNameplateIds.length > 0) {
+      const { data: nameplateRows, error: npNameErr } = await supabase
+        .from("nameplates")
+        .select("id, name")
+        .in("id", structureNameplateIds);
+      if (npNameErr) return { ok: false, error: npNameErr.message };
+      for (const np of nameplateRows ?? []) {
+        nameplateNameById.set(np.id, stripAudience(np.name));
+      }
+    }
+
+    const nameplateOrderByKey = new Map<string, number>();
+    const nameplateCounters = new Map<string, number>();
+    for (const row of structureNameplates ?? []) {
+      const structureId = row.campaign_structure_id;
+      const npName = nameplateNameById.get(row.nameplate_id) ?? "";
+      if (!npName) continue;
+      const key = structureNameplateOrderKey(structureId, npName);
+      if (nameplateOrderByKey.has(key)) continue;
+      const next = nameplateCounters.get(structureId) ?? 0;
+      nameplateOrderByKey.set(key, next);
+      nameplateCounters.set(structureId, next + 1);
+    }
+
     // 3. All tracker items for those structures (item→structure + coverage).
-    const { data: items, error: itemErr } = await supabase
+    const { data: rawItems, error: itemErr } = await supabase
       .from("campaign_tracker_items")
       .select(
-        "id, campaign_id, campaign_structure_id, status, go_live_date, nameplates(name), languages(code)"
+        "id, campaign_id, campaign_structure_id, status, go_live_date, nameplate_id, language_id, nameplates(name), languages(code)"
       )
       .in("campaign_structure_id", structureIds)
+      .order("campaign_structure_id", { ascending: true })
+      .order("nameplate_id", { ascending: true })
+      .order("language_id", { ascending: true })
+      .order("id", { ascending: true })
       .returns<ItemRow[]>();
     if (itemErr) return { ok: false, error: itemErr.message };
+
+    // 5. Region parent + ordering from each in-scope campaign type template.
+    const campaignTypesInScope = [...new Set(campaigns.map((c) => c.campaign_type))];
+    const regionParentsByType = new Map<string, Record<string, string | null>>();
+    const regionOrder: Record<string, number> = {};
+    for (const typeName of campaignTypesInScope) {
+      const resolved = await resolveRegions(supabase, typeName);
+      regionParentsByType.set(typeName, resolved.regionParents);
+      Object.assign(regionOrder, resolved.regionOrder);
+    }
+
+    const items = sortTrackerItemsForTimeline(
+      rawItems ?? [],
+      structureById,
+      regionOrder,
+      nameplateOrderByKey
+    );
 
     const liveItems = (items ?? []).filter(
       (it) => it.status === status && it.go_live_date
@@ -179,12 +294,9 @@ export async function generateTimeline(
       };
     }
 
-    // 5. Region parent + ordering from the campaign-type template.
-    const { regionParents, regionOrder } = await resolveRegions(supabase, campaignType);
-
     // Configured languages per (campaign, tactic, region, nameplate) — display only.
     const configuredLangsByKey = new Map<string, Set<string>>();
-    for (const it of items ?? []) {
+    for (const it of items) {
       const st = structureById.get(it.campaign_structure_id);
       const npName = it.nameplates?.name;
       const code = it.languages?.code;
@@ -207,6 +319,9 @@ export async function generateTimeline(
       const campaign = campaignById.get(it.campaign_id);
       if (!campaign) continue;
 
+      const regionParents =
+        regionParentsByType.get(campaign.campaign_type) ?? {};
+
       events.push({
         trackerItemId: it.id,
         campaignId: it.campaign_id,
@@ -220,6 +335,7 @@ export async function generateTimeline(
         languageCode: it.languages?.code ?? "—",
         newStatus: status,
         changedAt: goLiveDateToIso(it.go_live_date!),
+        campaignStructureId: it.campaign_structure_id,
       });
     }
 
@@ -241,6 +357,7 @@ export async function generateTimeline(
       campaignLabel,
       regionOrder,
       configuredLangsByKey,
+      nameplateOrderByKey,
     });
 
     return { ok: true, report, eventCount: events.length };

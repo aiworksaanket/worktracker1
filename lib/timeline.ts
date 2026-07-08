@@ -36,6 +36,8 @@ export type TimelineEvent = {
   newStatus: string;
   /** ISO timestamp of the transition. */
   changedAt: string;
+  /** Source structure — used for Builder nameplate ordering only. */
+  campaignStructureId: string;
 };
 
 /**
@@ -208,6 +210,87 @@ function commaList(items: string[]): string {
   return items.join(", ");
 }
 
+/**
+ * Canonical language order for timeline rows and signatures.
+ * Must stay stable regardless of database return order.
+ */
+export const TIMELINE_LANGUAGE_ORDER = [
+  "CHS",
+  "CHT",
+  "FIL",
+  "HIN",
+  "PUN",
+  "SPN",
+  "ARB",
+  "FRS",
+] as const;
+
+/** Rank for sorting language codes; unknown codes sort after known ones. */
+export function languageSortRank(code: string): number {
+  const i = TIMELINE_LANGUAGE_ORDER.indexOf(
+    code as (typeof TIMELINE_LANGUAGE_ORDER)[number]
+  );
+  return i === -1 ? TIMELINE_LANGUAGE_ORDER.length + 1 : i;
+}
+
+/** Sort language codes into canonical timeline order. */
+export function sortLanguagesCanonical(langs: string[]): string[] {
+  return [...langs].sort((a, b) => {
+    const r = languageSortRank(a) - languageSortRank(b);
+    return r !== 0 ? r : a.localeCompare(b);
+  });
+}
+
+/** Key for campaign-structure nameplate ordering (Builder / Structure sequence). */
+export function structureNameplateOrderKey(
+  campaignStructureId: string,
+  nameplateName: string
+): string {
+  return `${campaignStructureId}\u0000${stripAudience(nameplateName)}`;
+}
+
+function nameplateSortRank(
+  campaignStructureId: string | undefined,
+  nameplateName: string,
+  nameplateOrderByKey: Map<string, number> | undefined
+): number {
+  if (!campaignStructureId || !nameplateOrderByKey) return Number.MAX_SAFE_INTEGER;
+  return (
+    nameplateOrderByKey.get(
+      structureNameplateOrderKey(campaignStructureId, nameplateName)
+    ) ?? Number.MAX_SAFE_INTEGER
+  );
+}
+
+/** Deterministic ordering for timeline events within one (tactic, region) group. */
+export function compareTimelineEvents(
+  a: TimelineEvent,
+  b: TimelineEvent,
+  nameplateOrderByKey?: Map<string, number>
+): number {
+  const dayA = dayKey(a.changedAt);
+  const dayB = dayKey(b.changedAt);
+  if (dayA !== dayB) return dayA.localeCompare(dayB);
+
+  const npA = stripAudience(a.nameplateName);
+  const npB = stripAudience(b.nameplateName);
+  const npRank =
+    nameplateSortRank(a.campaignStructureId, npA, nameplateOrderByKey) -
+    nameplateSortRank(b.campaignStructureId, npB, nameplateOrderByKey);
+  if (npRank !== 0) return npRank;
+  if (npA !== npB) return npA.localeCompare(npB);
+
+  const langRank = languageSortRank(a.languageCode) - languageSortRank(b.languageCode);
+  if (langRank !== 0) return langRank;
+
+  return a.trackerItemId.localeCompare(b.trackerItemId);
+}
+
+/** Stable signature string from normalized built rows. */
+export function buildRowSignature(rows: BuiltRow[]): string {
+  return rows.map((r) => `${r.nameplates}|${r.languages}|${r.date}`).join("\n");
+}
+
 /** Lookup key for configured languages per (campaign, tactic, region, nameplate). */
 export function nameplateLangConfigKey(
   campaignId: string,
@@ -244,10 +327,11 @@ function formatLanguagesForRow(
   dayEvents: TimelineEvent[],
   configuredLangsByKey: Map<string, Set<string>> | undefined
 ): string {
-  if (isAllLangGroup(liveLangs, nameplateNames, dayEvents, configuredLangsByKey)) {
+  const ordered = sortLanguagesCanonical(liveLangs);
+  if (isAllLangGroup(ordered, nameplateNames, dayEvents, configuredLangsByKey)) {
     return ALL_LANG_LABEL;
   }
-  return commaList(liveLangs);
+  return commaList(ordered);
 }
 
 /** Preferred tactic ordering for stacking the per-tactic reports. */
@@ -305,6 +389,11 @@ export function buildTimelineReport(
      * Used only for display formatting ("All Lang") after grouping.
      */
     configuredLangsByKey?: Map<string, Set<string>>;
+    /**
+     * Nameplate sequence per structure from `campaign_structure_nameplates`
+     * (Campaign Builder order). Key: structureId + nameplate name.
+     */
+    nameplateOrderByKey?: Map<string, number>;
   }
 ): TimelineReport {
   // De-dupe to the latest event per tracker item (an item may go live twice).
@@ -334,7 +423,14 @@ export function buildTimelineReport(
   const subBlocks: SubBlock[] = [];
   for (const [key, groupEvents] of groups) {
     const sample = groupEvents[0];
-    const rows = buildRows(groupEvents, options.configuredLangsByKey);
+    const orderedEvents = groupEvents
+      .slice()
+      .sort((a, b) => compareTimelineEvents(a, b, options.nameplateOrderByKey));
+    const rows = buildRows(
+      orderedEvents,
+      options.configuredLangsByKey,
+      options.nameplateOrderByKey
+    );
     const days = rows.map((r) => r.dayKey).sort();
     const cov = coverageByKey.get(key);
     subBlocks.push({
@@ -343,7 +439,7 @@ export function buildTimelineReport(
       regionParent: sample.regionParent,
       regionLeaf: sample.regionLeaf,
       rows,
-      signature: rows.map((r) => `${r.nameplates}|${r.languages}|${r.date}`).join("\n"),
+      signature: buildRowSignature(rows),
       earliestDay: days[0] ?? "",
       latestDay: days[days.length - 1] ?? "",
       fullyReached: cov ? cov.total > 0 && cov.reached >= cov.total : false,
@@ -468,9 +564,9 @@ function orderOf(name: string, regionOrder: Record<string, number>): number {
  */
 function buildRows(
   events: TimelineEvent[],
-  configuredLangsByKey?: Map<string, Set<string>>
+  configuredLangsByKey?: Map<string, Set<string>>,
+  nameplateOrderByKey?: Map<string, number>
 ): BuiltRow[] {
-  // events arrive ordered by changedAt asc (preserves first-seen ordering).
   const byDay = new Map<string, TimelineEvent[]>();
   for (const e of events) {
     const k = dayKey(e.changedAt);
@@ -482,9 +578,12 @@ function buildRows(
   const days = Array.from(byDay.keys()).sort();
 
   for (const day of days) {
-    const dayEvents = byDay.get(day)!;
+    const dayEvents = byDay
+      .get(day)!
+      .slice()
+      .sort((a, b) => compareTimelineEvents(a, b, nameplateOrderByKey));
 
-    // nameplate (first-seen order) → ordered unique languages
+    // Campaign Builder nameplate order → canonical language lists per nameplate.
     const npOrder: string[] = [];
     const npLangs = new Map<string, string[]>();
     for (const e of dayEvents) {
@@ -497,22 +596,53 @@ function buildRows(
       if (!langs.includes(e.languageCode)) langs.push(e.languageCode);
     }
 
-    // Group nameplates by identical language SET (signature), preserving
-    // first-seen order of both groups and their member nameplates.
-    const sigOrder: string[] = [];
-    const sigGroups = new Map<string, { names: string[]; langs: string[] }>();
+    npOrder.sort((a, b) => {
+      const sampleA = dayEvents.find((e) => stripAudience(e.nameplateName) === a);
+      const sampleB = dayEvents.find((e) => stripAudience(e.nameplateName) === b);
+      const rank =
+        nameplateSortRank(sampleA?.campaignStructureId, a, nameplateOrderByKey) -
+        nameplateSortRank(sampleB?.campaignStructureId, b, nameplateOrderByKey);
+      return rank !== 0 ? rank : a.localeCompare(b);
+    });
+
+    for (const np of npOrder) {
+      npLangs.set(np, sortLanguagesCanonical(npLangs.get(np)!));
+    }
+
+    // Group nameplates by identical language SET; order groups by nameplate rank.
+    type SigGroup = { names: string[]; langs: string[]; order: number };
+    const sigGroups = new Map<string, SigGroup>();
     for (const np of npOrder) {
       const langs = npLangs.get(np)!;
-      const sig = langs.slice().sort().join("|");
+      const sig = sortLanguagesCanonical(langs).join("|");
+      const sample = dayEvents.find((e) => stripAudience(e.nameplateName) === np);
+      const order = nameplateSortRank(
+        sample?.campaignStructureId,
+        np,
+        nameplateOrderByKey
+      );
       if (!sigGroups.has(sig)) {
-        sigGroups.set(sig, { names: [], langs });
-        sigOrder.push(sig);
+        sigGroups.set(sig, { names: [], langs, order });
       }
-      sigGroups.get(sig)!.names.push(np);
+      const g = sigGroups.get(sig)!;
+      g.names.push(np);
+      g.order = Math.min(g.order, order);
     }
+
+    const sigOrder = Array.from(sigGroups.entries())
+      .sort(([, a], [, b]) => a.order - b.order || a.names[0].localeCompare(b.names[0]))
+      .map(([sig]) => sig);
 
     for (const sig of sigOrder) {
       const g = sigGroups.get(sig)!;
+      g.names.sort((a, b) => {
+        const sampleA = dayEvents.find((e) => stripAudience(e.nameplateName) === a);
+        const sampleB = dayEvents.find((e) => stripAudience(e.nameplateName) === b);
+        const rank =
+          nameplateSortRank(sampleA?.campaignStructureId, a, nameplateOrderByKey) -
+          nameplateSortRank(sampleB?.campaignStructureId, b, nameplateOrderByKey);
+        return rank !== 0 ? rank : a.localeCompare(b);
+      });
       rows.push({
         nameplates: oxford(g.names),
         languages: formatLanguagesForRow(
