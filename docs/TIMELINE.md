@@ -1,96 +1,88 @@
 # Campaign Timeline
 
-The Timeline module generates formatted in-market status reports from the tracker history event log. It is **read-only** — it never mutates any data.
+The Timeline module generates formatted in-market status reports from the tracker history event log. It is **read-only** against the database — the in-UI editor modifies an in-memory working document.
 
 ---
 
-## Route
+## Routes & Files
 
-**URL**: `/timeline`
-
-**Page file**: `app/(protected)/timeline/page.tsx`
-
-**Server action**: `app/(protected)/timeline/actions.ts` → `generateTimeline()`
-
-**Client component**: `components/timeline-workspace.tsx`
-
-**Core logic**: `lib/timeline.ts`
-
-**Validation**: `lib/timeline-validation.ts`
-
-**Export**: `lib/timeline-export.ts`
+| Item | Location |
+|---|---|
+| URL | `/timeline` |
+| Page | `app/(protected)/timeline/page.tsx` |
+| Server action | `app/(protected)/timeline/actions.ts` → `generateTimeline()` |
+| Client UI | `components/timeline-workspace.tsx` |
+| Core logic | `lib/timeline.ts` → `buildTimelineReport()` |
+| Validation | `lib/timeline-validation.ts` |
+| Export | `lib/timeline-export.ts` |
 
 ---
 
 ## Purpose
 
-When tracker items go Live, the history log captures the exact timestamp. The Timeline reads this log and generates a formatted sentence like:
+When tracker items go Live, `campaign_tracker_history` captures the exact timestamp. Timeline reads this log and produces client-ready reports like:
 
-> "[TDA] Toyota – Tacoma – In-Market Status – Live"
-
-With structured body:
-- "Display: CEN (Mandarin, Punjabi, Hindi) – Fully Live by Jun 15"
-- "Social: PAC (English, French) – Jun 18 onwards"
-
-This report is used for client communication about which campaigns are live and when.
-
----
-
-## Filter Options
-
-The user selects:
-- **Campaign Type** — e.g. "P&S", "ITTT"
-- **Campaign** — specific campaign or "All campaigns of this type"
-- **Start Date** / **End Date** — date range for live events (inclusive)
-
----
-
-## generateTimeline (Server Action)
-
-**File**: `app/(protected)/timeline/actions.ts`
-
-### Input
-
-```typescript
-export type TimelineFilters = {
-  campaignType: string;
-  campaignId: string | null;   // null = all campaigns of the type
-  startDate: string | null;    // YYYY-MM-DD
-  endDate: string | null;      // YYYY-MM-DD
-};
+```
+[TDA] Toyota - ITTT July 2026 - Offer Display Banners - Regular MC Assets In-market Status:
+  • PAC (VTDA & BCITDA): Jun 12 (Fri) onwards
+      ○ TacomaGas & TundraGas (HIN, CHT & CHS) - Jun 12 (Fri)
+      ○ PriusPlugHyb (FIL) - Jun 12 (Fri)
+  • ATL: Fully Live by Jun 17 (Wed)
+      ○ ...
 ```
 
-### Steps
+One titled report per tactic. Used for client communication about which campaigns are in-market and when.
 
-1. Resolve campaigns in scope (by type or specific ID)
-2. Fetch all structures for those campaigns
-3. Fetch all tracker items for those structures → build `Coverage` map
-4. Fetch history rows filtered by `new_status = 'live'` + optional date range
-5. Resolve region parents and ordering from campaign type template
-6. Assemble `TimelineEvent[]` by joining history → tracker_item → structure
-7. Call `buildTimelineReport()` from `lib/timeline.ts`
-8. Return `{ ok: true, report, eventCount }`
+---
+
+## User Filters
+
+| Filter | Options |
+|---|---|
+| Campaign Type | P&S, ITTT, etc. |
+| Campaign | Specific campaign or all campaigns of the type |
+| Start Date | YYYY-MM-DD (inclusive) |
+| End Date | YYYY-MM-DD (inclusive) |
+
+Date filtering applies to `campaign_tracker_history.created_at` where `new_status = 'live'`.
+
+---
+
+## generateTimeline() Flow
+
+```mermaid
+flowchart TD
+    A[Select filters] --> B[Resolve campaigns in scope]
+    B --> C[Fetch campaign_structures]
+    C --> D[Fetch campaign_tracker_items]
+    D --> E[Build Coverage map per tactic+region]
+    E --> F[Fetch history where new_status=live]
+    F --> G[Join history → item → structure → nameplate → language]
+    G --> H[Resolve region parents from template]
+    H --> I[buildTimelineReport]
+    I --> J[Return TimelineReport to client]
+```
 
 ### Coverage
 
-Coverage tracks: for a given (tactic, region leaf), how many tracker items exist and how many have reached `live` status.
-
-This determines whether to use **"Fully Live by X"** (all items live) or **"X onwards"** (partially live).
+For each (tactic, region leaf):
 
 ```typescript
 type Coverage = {
   tacticId: string;
   regionLeaf: string;
-  total: number;     // total tracker items for this tactic+region
-  reached: number;   // how many have status = live
+  total: number;    // all tracker items in scope
+  reached: number;  // items with status = live
 };
 ```
 
+Drives "Fully Live by X" vs "X onwards" date labels.
+
 ---
 
-## buildTimelineReport (lib/timeline.ts)
+## buildTimelineReport() Grouping
 
-### Input
+### Input: TimelineEvent
 
 ```typescript
 type TimelineEvent = {
@@ -98,125 +90,167 @@ type TimelineEvent = {
   campaignId: string;
   campaignName: string;
   campaignType: string;
-  regionLeaf: string;
-  regionParent: string | null;
+  regionLeaf: string;       // e.g. "VTDA"
+  regionParent: string | null;  // e.g. "PAC"
   tacticId: string;
   tacticName: string;
   nameplateName: string;
   languageCode: string;
   newStatus: string;
-  changedAt: string;
+  changedAt: string;        // ISO timestamp
+  campaignStructureId: string;
 };
 ```
 
-### Grouping Logic
+### Grouping hierarchy
 
-Events are grouped: **Tactic → Region → Nameplate → Language**
+```
+Tactic
+  └── Region heading (combined/separate/standalone)
+        └── Nameplate rows
+              └── Language codes + date
+```
 
-For each group, the latest event timestamp is used (a nameplate may go live multiple times if status is reset).
+### Region heading rules
 
-### Date Formatting
+Defined in `TIMELINE_REGION_RULES`:
 
-- Uses Eastern Canada timezone (`America/Toronto`)
-- "Fully Live by Jun 15" when coverage.reached === coverage.total for that (tactic, region)
-- "Jun 15 onwards" when partially live
-- Dates formatted as "Mon DD" (e.g. "Jun 15")
+| Parent | Rule | Heading example |
+|---|---|---|
+| PRA | `combined` | `PRA (AB & MB & SK)` |
+| PAC | `combined` | `PAC (VTDA & BCITDA)` |
+| CEN | `separate` | `CEN (OTDA)` |
+| null (ATL, QUB) | `standalone` | `ATL` |
 
-### Oxford Comma Joins
+Sub-regions with identical row signatures under a combined parent share one heading block with merged rows.
 
-Languages are joined with Oxford comma: "English, French, and Mandarin"
+### Date labels
 
-Regions are grouped by parent and joined: "OTDA, SWOTDA, and BCITDA (CEN)"
+| Condition | Label |
+|---|---|
+| All items in heading scope live on same date | `Fully Live by Jun 15 (Wed)` |
+| Partially live or multiple go-live dates | `Jun 15 (Wed) onwards` |
+
+Computed via `headingLiveStatusByKey` — counts live items and distinct go-live dates per heading scope.
+
+### Date formatting
+
+- Timezone: `America/Toronto` (`CAMPAIGN_TZ`)
+- Format: `Mon DD (Weekday)` — e.g. `Jun 12 (Fri)`
+- Anchored to noon UTC to avoid DST edge cases
+
+### Language formatting
+
+- Canonical order: `CHS, CHT, FIL, HIN, PUN, SPN, ARB, FRS`
+- Comma-separated: `HIN, CHT & CHS` uses comma only (no Oxford "&" for languages)
+- When all configured languages go live same day → `All Lang`
+
+### Nameplate formatting
+
+- Strip audience suffix: `Tacoma [FamilyBuilders]` → `Tacoma`
+- Oxford join for multiple: `A & B` or `A, B & C`
+- Sorted by Campaign Builder nameplate order per structure
+
+### Title format
+
+```
+[TDA] Toyota - {campaignLabel} - {tacticTitleLabel} - Regular MC Assets In-market Status:
+```
+
+Tactic title mapping:
+- Display → "Offer Display Banners"
+- Demand Gen → "DemandGen"
+- YouTube → "Digital Videos"
+- Social → "Social"
+
+Campaign label gets year appended if missing (from campaign dates or earliest event).
 
 ---
 
-## Timeline Report Structure
+## Report Model (editable in UI)
 
 ```typescript
 type TimelineReport = {
-  title: string;           // "[TDA] Toyota – {campaignLabel} – In-Market Status – Live"
-  sections: TimelineSection[];
   generatedAt: string;
+  tactics: TacticReport[];
 };
 
-type TimelineSection = {
-  tactic: string;          // e.g. "Display"
-  entries: TimelineEntry[];
+type TacticReport = {
+  title: string;           // editable
+  regions: ReportRegionBlock[];
 };
 
-type TimelineEntry = {
-  regionDisplay: string;   // e.g. "CEN" or "OTDA, SWOTDA (CEN)"
-  languageDisplay: string; // Oxford-comma joined languages
-  dateDisplay: string;     // "Fully Live by Jun 15" or "Jun 15 onwards"
+type ReportRegionBlock = {
+  heading: string;         // editable — e.g. "PAC (VTDA & BCITDA)"
+  dateLabel: string;       // editable — e.g. "Jun 12 (Fri) onwards"
+  rows: ReportRow[];
 };
+
+type ReportRow = {
+  nameplates: string;      // editable
+  languages: string;       // editable
+  date: string;            // editable — e.g. "Jun 12 (Fri)"
+};
+```
+
+The workspace allows in-memory editing, validation, copy to clipboard, and export. Edits do not persist to the database.
+
+---
+
+## Validation Engine
+
+`lib/timeline-validation.ts` provides pure validation with auto-fix functions:
+
+- Detects empty rows, malformed dates, inconsistent headings
+- Suggests fixes the user can apply in the editor
+- Runs client-side on the generated report
+
+---
+
+## Deduplication
+
+Events are deduplicated to the **latest** event per `trackerItemId` (an item may go live, reset to pending, and go live again).
+
+---
+
+## Tactic ordering in report
+
+```
+Display → Demand Gen → Social → YouTube → (others appended)
 ```
 
 ---
 
-## Validation Engine (lib/timeline-validation.ts)
+## Examples
 
-The `TimelineWorkspace` component lets users edit the generated report in-UI before exporting. The validation engine checks the edited report for issues.
+### Combined PAC heading
 
-### ValidationIssue
+When VTDA and BCITDA both have live events under PAC:
 
-```typescript
-type ValidationIssue = {
-  severity: "error" | "warning";
-  message: string;
-  fix?: (draft: TimelineReport) => void;  // Auto-fix function
-};
+```
+• PAC (VTDA & BCITDA): Jun 12 (Fri) onwards
+    ○ TacomaGas (CHS, CHT) - Jun 12 (Fri)
 ```
 
-### What is validated
+### Separate CEN heading
 
-- Languages must exist in the global library
-- Nameplates must exist in the global library
-- Regions must match known regions
-- No duplicate entries (same nameplate + language in multiple sections)
-- Date ordering (no backwards dates)
-- Weekday constraints
-- Minimum spacing between entries
+```
+• CEN (OTDA): Fully Live by Jun 10 (Mon)
+    ○ CorollaGas (All Lang) - Jun 10 (Mon)
+```
 
----
+### Standalone ATL
 
-## Timeline Workspace UI
-
-**File**: `components/timeline-workspace.tsx`
-
-### Features
-
-- **Filter controls**: Campaign type, campaign, date range
-- **Generate button**: Triggers `generateTimeline()` server action
-- **Preview panel**: Renders the report in formatted text
-- **Edit mode**: Allows in-UI editing of any report field
-- **Validation display**: Shows errors/warnings with auto-fix buttons
-- **Copy**: Copies report text to clipboard in the expected format
-- **Export**: Exports to file via `lib/timeline-export.ts`
+```
+• ATL: Jun 15 (Wed) onwards
+    ○ RAV4 (FRE) - Jun 15 (Wed)
+```
 
 ---
 
-## Important Rules
+## What Timeline Never Does
 
-1. **Timeline is read-only** — `generateTimeline()` never writes to any table
-2. **History is the source of truth** — only rows in `campaign_tracker_history` are used
-3. **The trigger is the only writer** — history rows are never inserted manually
-4. **Date range** scopes the history rows, not the campaign dates
-5. **"live" status only** — Timeline only reports `new_status = 'live'` events
-6. **Coverage is per (tactic, region_name)** — variants are not separated in Timeline output
-
----
-
-## Error States
-
-| Error | Cause |
-|---|---|
-| "No campaigns match the selected filters." | No campaigns for the type/id |
-| "This campaign has no generated structures yet." | Structures not generated |
-| "No live events found in the selected date range." | No history rows in range |
-| "Matching events could not be resolved to campaign structures." | History row orphaned |
-
----
-
-## Export Format
-
-`lib/timeline-export.ts` provides helpers to export the report as a text document in the client-required format. The exact format matches the "[TDA] Toyota – {name} – In-Market Status – Live" naming convention used by Toyota Canada's marketing team.
+- Write to `campaign_tracker_items`
+- Write to `campaign_tracker_history`
+- Modify campaign structures or templates
+- Persist edited reports (working document only)

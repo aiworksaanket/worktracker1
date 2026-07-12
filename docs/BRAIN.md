@@ -1,220 +1,275 @@
-# BRAIN.md – Project Permanent Memory
+# Work Tracker — Project Brain
 
-> **Every AI assistant and every developer must read this document before making any change to the codebase.**
-> This is the single source of truth for what this project is, how it works, and how it must evolve.
-
----
-
-## What This Platform Is
-
-WorkTracker is a **campaign operations platform** for Toyota Canada's digital advertising team.
-
-It replaces manual spreadsheets. It tracks which ads are live, which are pending, and which are waiting for approval — across multiple regions, tactics, nameplates, and languages.
-
-It is an internal tool. Users are Toyota Canada employees. There is no public-facing component.
+> **Start here.** This is the permanent knowledge base for Work Tracker. Any developer, IDE, or AI assistant should read this document first before making changes.
 
 ---
 
-## The Core Problem It Solves
+## Project Vision
 
-Toyota Canada runs large digital advertising campaigns with many combinations:
-- Multiple **regions** (CEN, PAC, PRA, QUB, ATL, …)
-- Multiple **tactics** (Display, Demand Gen, YouTube, Social, 3P Tags)
-- Multiple **nameplates** (vehicle models: Tacoma, Corolla, RAV4, …)
-- Multiple **languages** (English, French, Mandarin, Hindi, Punjabi, …)
+**Work Tracker** is an internal campaign operations platform for Toyota Canada's digital advertising team. It replaces manual spreadsheets for tracking which ads are live, pending, or awaiting approval across regions, tactics, nameplates, and languages.
 
-Without a system, tracking which ads are live vs. pending is done in spreadsheets. This is error-prone and slow.
-
-WorkTracker generates the complete matrix of tracker items from a template, and lets the team update statuses with drag-and-drop.
-
----
-
-## Platform Vision
-
-The platform should eventually cover:
-1. Campaign template configuration by admins
-2. One-click generation of tracker items
-3. Team status updates with drag-and-drop
-4. Auto-generated in-market status reports (Timeline)
-5. Real-time progress dashboards
-
-Today, features 1–5 are all implemented.
-
----
-
-## Core Architecture (Must Understand)
-
-### Data Hierarchy
-
-```
-Campaign Type (template)
-  └── Campaign Type Regions
-        ├── Default Languages per region
-        └── Default Nameplates per (region × tactic × variant)
-
-Campaign (instance of a type)
-  └── Campaign Structures (generated from template)
-        ├── Campaign Structure Languages
-        ├── Campaign Structure Nameplates
-        └── Campaign Tracker Items  ← one per (nameplate × language)
-              └── Campaign Tracker History  ← append-only event log
-```
-
-### The Generation Model
-
-Generation is a **one-time, additive, idempotent** process:
-
-1. Admin configures a **Campaign Type** template (regions + nameplates + languages per tactic)
-2. Admin creates a **Campaign** (instance of that type, with date range and status)
-3. Admin generates **Campaign Structures** via `generateCampaignStructures` in `campaigns/actions.ts`
-4. Generation creates one `campaign_tracker_item` per `(nameplate × language)` per structure
-5. **Nothing is ever deleted.** Generation only adds rows that don't exist yet.
-6. The unique key for a structure is `(campaign_id, tactic_id, region_name, variant)`
-
-### The Status Model
-
-Every tracker item has exactly one status: `pending | approval_pending | live`
-
-- `pending` → not started
-- `approval_pending` → submitted for review (Social tactic only)
-- `live` → in-market / complete
-
-Progress = `live / total`. Approval is **not** counted as done.
-
-A Postgres trigger (`log_tracker_status_change`) writes an immutable row to `campaign_tracker_history` on every status change. This history is the source of truth for the Timeline.
-
----
-
-## Module Map
-
-| Module | Route | Key Component | Key Server File |
-|---|---|---|---|
-| Home | `/` | — | `app/(protected)/page.tsx` |
-| Dashboard | `/dashboard` | `dashboard-client.tsx` | `dashboard/page.tsx` |
-| Campaign Builder | `/campaign-builder` | `campaign-type-builder.tsx` | `campaign-builder/[id]/page.tsx` |
-| Campaign Type Editor | `/campaign-types/[id]` | `campaign-type-builder.tsx` | `campaign-types/[id]/page.tsx` |
-| Work Tracker | `/campaigns/[id]` | `tracker-workspace.tsx` | `campaigns/[id]/page.tsx` |
-| Timeline | `/timeline` | `timeline-workspace.tsx` | `timeline/actions.ts` |
-
----
-
-## The Campaign Type Builder
-
-The `CampaignTypeBuilder` component (`components/campaign-type-builder.tsx`) is the single most complex component.
-
-It is used in **two modes**:
-1. **Template Mode** — editing a Campaign Type's default template (`/campaign-types/[id]`)
-2. **Campaign Mode** — building a specific campaign's structure before generation (`/campaign-builder/[campaignId]`)
-
-Key concepts:
-- Regions are displayed in a sidebar with parent/child grouping
-- Each region has: selected languages + selected nameplates per (tactic × variant)
-- Tactic tabs switch between Display, Demand Gen, YouTube, Social, 3P Tags
-- Social tactic shows **variant sub-tabs**: Regular, Animated, Video, Carousel
-- The internal map key is `variantKey(tacticId, variant)` = `"tacticId::variant"`
-- A tactic is **Enabled** if ≥1 nameplate exists in any region+variant; otherwise **Disabled** (shown with dashed border + "off" badge)
-- Save calls `saveCampaignTypeTemplate` → writes to `campaign_type_region_tactic_nameplates`
-- Generate calls `generateCampaignStructures` → writes to `campaign_structures` + `campaign_tracker_items`
-
----
-
-## The Variant Architecture (V2)
-
-Introduced to solve: "Social has multiple creative types (Regular, Animated, Video, Carousel)"
-
-**Rule**: Every `campaign_structure` and `campaign_type_region_tactic_nameplate` row has a `variant` column (TEXT, default `'Regular'`).
-
-- Non-Social tactics: always `variant = 'Regular'`
-- Social tactic: can be `Regular | Animated | Video | Carousel`
-- All existing rows were migrated automatically via column DEFAULT
-- Composite map key in the UI: `"tacticId::variant"` parsed by `parseVariantKey()`
-- Helper constants in `lib/variants.ts`
-- Dashboard, Timeline: combine all Social variants under "Social" — no redesign needed
-- Tracker: shows all variant structures under one tactic tab (unioned)
-
----
-
-## What Must Never Change Without Approval
-
-1. **The generation model** — additive-only, no deletes, idempotent upserts
-2. **The status model** — `pending | approval_pending | live`; progress = `live/total`
-3. **The trigger** — `log_tracker_status_change` is the source of truth for the Timeline
-4. **Role enforcement** — every server action must call `requireAdmin()` or `requireUser()`
-5. **The `schema.sql` pattern** — always additive, always idempotent, manually applied
-6. **The fallback template system** — `lib/campaign-templates.ts` is a DB fallback, not the source of truth
-
----
-
-## Rules for AI Assistants
-
-1. **Read the relevant docs before writing code.** Never guess at architecture.
-2. **Do not change business logic** without explicit user approval.
-3. **Do not redesign pages** without explicit user approval.
-4. **Prefer additive changes.** Never remove existing functionality.
-5. **Run `npx tsc --noEmit` after every change** to verify TypeScript is clean.
-6. **Do not auto-run destructive commands** (DELETE queries, schema drops, file deletions).
-7. **The database schema is not auto-migrated.** Always append to `supabase/schema.sql` and note "run manually".
-8. **Server actions must re-verify auth.** Never trust client-sent role information.
-9. **If you are unsure, ask.** Do not invent behaviour.
-10. **Check `lib/variants.ts` before touching anything tactic/Social-related.**
-
----
-
-## Key File Quick Reference
-
-| File | What it does |
+| Aspect | Detail |
 |---|---|
-| `lib/auth.ts` | `requireAdmin()`, `requireUser()`, `getSessionProfile()` |
-| `lib/variants.ts` | `DEFAULT_VARIANT`, `SOCIAL_VARIANTS`, `variantKey()`, `parseVariantKey()` |
-| `lib/campaign-templates.ts` | In-code fallback templates + `orderTactics()` + `TACTIC_DISPLAY_ORDER` |
-| `lib/templates.ts` | DB-first template resolver → `resolveCampaignTypeTemplate()` |
-| `lib/dashboard-stats.ts` | All Dashboard aggregation (pure functions, no React) |
-| `lib/timeline.ts` | Timeline report model + `buildTimelineReport()` |
-| `lib/timeline-validation.ts` | Pure validation engine with fix functions |
-| `types/database.ts` | All domain types + Supabase `Database` type |
-| `supabase/schema.sql` | Full DB schema — run manually |
-| `campaigns/actions.ts` | `generateCampaignStructures()`, `quickCreateNameplate()` |
-| `campaign-types/actions.ts` | `saveCampaignTypeTemplate()` |
-| `timeline/actions.ts` | `generateTimeline()` |
+| **What it is** | A Next.js web app backed by Supabase, with modules for campaign structure building, execution tracking, timeline reporting, dashboard analytics, and budget pacing |
+| **Why it exists** | Toyota Canada runs large multi-dimensional campaigns; spreadsheet tracking is error-prone and slow |
+| **Target users** | Toyota Canada marketing operations staff — `admin` (full access) and `team` (tracker updates) roles |
+| **Long-term goal** | End-to-end campaign operations: template → structure → tracker → timeline → pacing → dashboard, with automation and integrations |
+
+There is no public-facing component. All routes require authentication.
 
 ---
 
-## Data Flow Summary
+## Tech Stack
 
-```
-[Admin configures Campaign Type template]
-        ↓
-campaign_type_regions
-campaign_type_region_languages
-campaign_type_region_tactic_nameplates
-        ↓
-[Admin creates Campaign]
-        ↓
-campaigns
-        ↓
-[Admin clicks Generate]
-        ↓
-campaign_structures (unique on campaign_id + tactic_id + region_name + variant)
-campaign_structure_languages
-campaign_structure_nameplates
-campaign_tracker_items (one per nameplate × language)
-        ↓
-[Team updates status via drag-and-drop]
-        ↓
-campaign_tracker_items.status updated
-        ↓ (Postgres trigger fires)
-campaign_tracker_history (append-only)
-        ↓
-Timeline reads history → generates report
-Dashboard reads tracker_items → aggregates KPIs
-```
+| Layer | Technology | Version / Notes |
+|---|---|---|
+| Framework | Next.js (App Router) | 16.2.9 |
+| UI | React | 19.2.4 |
+| Language | TypeScript | 5.x |
+| Styling | Tailwind CSS | 4.x, shadcn/ui components |
+| Database | Supabase (PostgreSQL) | Auth + Postgres + RLS (partial) |
+| Sheets sync | Google Sheets API | `googleapis` + service account |
+| Drag-and-drop | @dnd-kit | Tracker Kanban |
+| Icons | lucide-react | Sidebar + UI |
+| Deployment | Vercel (typical) | Env vars for Supabase + Google credentials |
 
 ---
 
-## Important Constraints
+## Folder Structure
 
-- **Social approval flow**: Social tracker items pass through `approval_pending` before `live`. Other tactics go directly `pending → live`.
-- **Region naming**: Regions are stored as plain text in `campaign_structures.region_name` — there is no FK to the `regions` table.
-- **Tactic ordering**: `TACTIC_DISPLAY_ORDER` in `lib/campaign-templates.ts` defines UI tab order globally.
-- **Timezone**: Timeline uses Eastern Canada time (`America/Toronto`) for day grouping.
-- **No RLS**: Row-Level Security is enforced at the application layer via `requireAdmin()`. Full RLS hardening is a planned future phase.
+```
+worktracker/
+├── app/                    # Next.js App Router — pages, layouts, server actions
+│   ├── (protected)/        # Auth-gated routes (dashboard, tracker, builder, etc.)
+│   ├── login/              # Login page
+│   └── auth/               # Auth callbacks (signout)
+├── components/             # React components (UI + module workspaces)
+│   ├── pacing/             # Pacing module UI
+│   └── ui/                 # shadcn primitives (button, card, dialog, etc.)
+├── lib/                    # Business logic, data access, pure helpers
+│   ├── pacing/             # Pacing calculations, rollups, status
+│   ├── pacing-sync/        # Google Sheets fetch, sync, validation
+│   ├── supabase/           # Supabase client factories + proxy
+│   └── auth.ts             # requireAdmin(), requireUser(), getSessionProfile()
+├── supabase/
+│   └── schema.sql          # Canonical DB schema — applied manually
+├── types/
+│   └── database.ts         # Domain types + Supabase Database type
+├── scripts/                # CLI utilities (e.g. pacing validation)
+├── secrets/                # Local-only credentials (gitignored)
+└── docs/                   # This knowledge base
+    ├── brain.md            # ← You are here
+    ├── architecture.md
+    ├── database.md
+    ├── business-rules.md
+    ├── modules.md
+    └── …
+```
+
+### What belongs where
+
+| Folder | Purpose |
+|---|---|
+| `app/` | Route segments, page loaders (Server Components), co-located `"use server"` action files |
+| `components/` | Client and shared UI. Module workspaces (`tracker-workspace.tsx`, `timeline-workspace.tsx`) live here |
+| `lib/` | Pure business logic, aggregation, sync, auth. No React in most files |
+| `types/` | Shared TypeScript types mirroring DB shapes |
+| `supabase/` | Schema only — never auto-migrated |
+| `docs/` | Permanent documentation — must evolve with the code |
+
+---
+
+## Core Modules
+
+| Module | Route | Status | Deep dive |
+|---|---|---|---|
+| Authentication | `/login` | ✅ Complete | [architecture.md](./architecture.md) |
+| Dashboard | `/dashboard` | ✅ Complete | [modules.md](./modules.md) |
+| Work Tracker | `/campaigns/[id]`, `/tracker` | ✅ Complete | [tracker.md](./tracker.md) |
+| Campaign Builder | `/campaign-builder`, `/campaign-types/[id]` | ✅ Complete | [campaign-builder.md](./campaign-builder.md) |
+| Campaign Timeline | `/timeline` | ✅ Complete | [timeline.md](./timeline.md) |
+| Campaign Pacing | `/pacing/ittt-july` | ✅ Phase 1 | [pacing.md](./pacing.md) |
+| Google Sheets Sync | Admin actions in Pacing UI | ✅ ITTT July | [pacing.md](./pacing.md) |
+| Home / Libraries | `/` (redirects to dashboard) | ✅ Complete | [modules.md](./modules.md) |
+
+---
+
+## Data Flow
+
+```mermaid
+flowchart TD
+    A[Campaign Type Template] --> B[Campaign Builder]
+    B --> C[generateCampaignStructures]
+    C --> D[campaign_structures]
+    C --> E[campaign_tracker_items]
+    E --> F[Team updates status via Tracker]
+    F --> G[campaign_tracker_history via trigger]
+    G --> H[Timeline Report]
+    E --> I[Dashboard KPIs]
+    J[Google Sheets] --> K[Pacing Sync]
+    K --> L[pacing_campaign_rows]
+    L --> M[Pacing UI]
+```
+
+**Campaign operations path:**
+1. Admin configures a **Campaign Type** template (regions, languages, nameplates per tactic/variant)
+2. Admin creates a **Campaign** and configures structure in Campaign Builder
+3. **Generate** creates structures + tracker items (one per nameplate × language)
+4. Team drags items **Pending → Live** (Social: via Approval Pending)
+5. Postgres trigger writes **history** on every status change
+6. **Timeline** reads history → formatted in-market report
+7. **Dashboard** aggregates tracker items → KPIs and charts
+
+**Pacing path (separate from tracker):**
+1. Google Sheets workbook holds live budget/spend data
+2. Admin validates connection, then syncs to Supabase
+3. Importer classifies rows by view, tactic, region
+4. Pacing engine calculates % and rollups
+5. Pacing UI displays KPI cards + tactic cards with horizontal progress bars
+
+---
+
+## Database Overview
+
+The canonical schema is `supabase/schema.sql`. It is **never auto-migrated** — changes are appended as idempotent SQL and applied manually in the Supabase SQL Editor.
+
+See [database.md](./database.md) for full table reference.
+
+### Table categories
+
+| Category | Tables |
+|---|---|
+| Auth | `profiles` |
+| Global libraries | `tactics`, `regions`, `languages`, `nameplates` |
+| Campaigns | `campaigns` |
+| Templates | `campaign_types`, `campaign_type_regions`, `campaign_type_region_languages`, `campaign_type_region_tactic_nameplates` |
+| Generated structures | `campaign_structures`, `campaign_structure_languages`, `campaign_structure_nameplates` |
+| Runtime tracker | `campaign_tracker_items`, `campaign_tracker_history` |
+| Pacing | `pacing_views`, `pacing_campaign_rows`, `pacing_region_rollups`, `pacing_sync_runs` |
+
+### Key relationships
+
+- `campaigns.campaign_type` is **text** (not FK) — matched to `campaign_types.name` at query time
+- `campaign_structures.region_name` is **text** (not FK to `regions`)
+- `campaign_tracker_items` scoped by `campaign_structure_id` (unique on structure + nameplate + language)
+- `campaign_tracker_history` written **only** by Postgres trigger — never from app code
+- Pacing is view-scoped: `pacing_views` → `pacing_campaign_rows` → `pacing_region_rollups`
+
+---
+
+## Business Rules
+
+All business rules are documented in [business-rules.md](./business-rules.md). Critical invariants:
+
+- **Progress** = `live / total` — `approval_pending` is NOT counted as done
+- **Social** is the only tactic with `approval_pending` and variant sub-types
+- **Timeline** is read-only — never mutates DB
+- **Tracker history** is immutable — trigger-only writes
+- **Pacing thresholds**: Under < 90%, On 90–100%, Over > 100%
+- **Pacing math**: weighted `SUM(spent) / SUM(expected) × 100` — never average campaign percentages
+
+---
+
+## Coding Standards
+
+| Convention | Rule |
+|---|---|
+| **Naming** | PascalCase components, camelCase functions, snake_case DB columns |
+| **Server Actions** | Co-located in `app/(protected)/*/actions.ts`, always call `requireAdmin()` or `requireUser()` first |
+| **Supabase access** | `await createClient()` from `lib/supabase/server.ts` in RSC and actions |
+| **Auth** | `getSessionProfile()` cached per-request via React `cache()` |
+| **Type safety** | All domain types in `types/database.ts`; run `npx tsc --noEmit` after changes |
+| **Data fetching** | Parallel `Promise.all()` in Server Components — never sequential for independent queries |
+| **Client state** | Minimize — only for UI interactions (tabs, drag-and-drop, filters) |
+| **Reusable logic** | Check `lib/` before duplicating — especially `variants.ts`, `dashboard-stats.ts`, `timeline.ts` |
+| **Error handling** | Server actions return `{ ok: true } | { ok: false, error: string }` pattern |
+| **Schema changes** | Append to `supabase/schema.sql`, idempotent, manual apply |
+
+---
+
+## Design Principles
+
+Work Tracker uses a **Red / Black / Grey** design language defined in `app/globals.css`:
+
+| Token | Value | Usage |
+|---|---|---|
+| `--primary` | `#8b0000` (Toyota red) | Brand accent, sidebar icon, hover states |
+| `--foreground` | `#191c1e` | Body text, headings |
+| `--background` | `#f7f9fb` | Page background |
+| `--card` | `#ffffff` | Card surfaces |
+| `--muted` | `#eceef0` | Progress bar tracks, subtle fills |
+| `--border` | `#c6c6cd` | Card borders, dividers |
+
+**Typography:** System sans via shadcn; `font-bold uppercase tracking-wide` for section headers; `tabular-nums` for percentages.
+
+**Cards:** `rounded-lg border border-border bg-card p-4 shadow-sm` with hover elevation.
+
+**Buttons:** Primary actions use `--action` (near-black); destructive uses `--destructive`.
+
+**Consistency:** New pages should use the protected layout (`AppSidebar` + `PageTransition`), existing card/button patterns, and the shared color tokens. Do not redesign pages without explicit approval.
+
+---
+
+## Current Status
+
+| Module | Status |
+|---|---|
+| Authentication (Supabase Auth + profiles) | ✅ Complete |
+| Global libraries (tactics, languages, nameplates) | ✅ Complete |
+| Campaign Type templates (DB-first) | ✅ Complete |
+| Campaign Builder V2 (variants) | ✅ Complete |
+| Structure generation + reconciliation | ✅ Complete |
+| Work Tracker (drag-and-drop Kanban) | ✅ Complete |
+| Tracker history (Postgres trigger) | ✅ Complete |
+| Campaign Timeline (generate + edit + export) | ✅ Complete |
+| Dashboard (3×2 KPI grid + charts) | ✅ Complete |
+| Pacing Phase 1 (ITTT July + Google Sheets) | ✅ Complete |
+| Dashboard ↔ Pacing integration | 🚧 Not started |
+| Newcomer campaign type / pacing view | 🚧 Not implemented |
+| Scheduled pacing sync (cron) | 🚧 Not implemented |
+| Notifications | 🚧 Not implemented |
+| Campaign copy flow | 🚧 Schema exists, UI not built |
+| Full Supabase RLS hardening | 🚧 Partial (pacing has admin policies) |
+
+---
+
+## Known Limitations
+
+1. **Pacing supports only ITTT July** — single `pacing_views` row (`ittt-july`); Newcomer and other views are not built
+2. **No scheduled sync** — pacing sync is manual (admin button) or via `npm run pacing:validate` CLI
+3. **Pacing regions ≠ Campaign Builder regions** — pacing uses reporting tokens (OTDA, SWOTDA, etc.) parsed from sheet campaign names, not the template hierarchy
+4. **Dashboard does not include pacing data** — separate module and data source
+5. **Campaign type stored as text** on `campaigns` — no FK constraint
+6. **In-code template fallback** for P&S and ITTT still exists in `lib/campaign-templates.ts` when DB has no region rows
+7. **Structure generation prunes obsolete structures** — structures removed from builder config are deleted (cascade); tracker items for removed structures are lost
+8. **Desktop-optimized UI** — Tracker drag-and-drop is not mobile-responsive
+9. **Schema is manually applied** — no migration runner; drift must be reconciled in `schema.sql`
+10. **Service account secrets** must be configured per environment (local file or Vercel env var)
+
+---
+
+## Future Development
+
+See [future-roadmap.md](./future-roadmap.md) for planned work across short, medium, and long term.
+
+---
+
+## Documentation Map
+
+| Document | Contents |
+|---|---|
+| [architecture.md](./architecture.md) | Routing, auth, server actions, component hierarchy, Mermaid diagrams |
+| [database.md](./database.md) | Every table — purpose, columns, relationships, business meaning |
+| [business-rules.md](./business-rules.md) | All implemented business rules |
+| [modules.md](./modules.md) | Per-module overview (Dashboard, Auth, Home, etc.) |
+| [tracker.md](./tracker.md) | Work Tracker workflow, statuses, drag-and-drop |
+| [campaign-builder.md](./campaign-builder.md) | Templates, structure generation, variants |
+| [timeline.md](./timeline.md) | Timeline generation, grouping, formatting |
+| [pacing.md](./pacing.md) | Google Sheets, sync, calculations, UI |
+| [deployment.md](./deployment.md) | Env vars, credentials, production checklist |
+| [changelog.md](./changelog.md) | Version history by feature |
+| [future-roadmap.md](./future-roadmap.md) | Planned improvements and technical debt |
+
+### Maintenance rule
+
+When a significant feature is added or modified, update the relevant doc in `/docs/`. The documentation must always reflect the current implementation — no placeholders.

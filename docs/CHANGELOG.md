@@ -1,70 +1,79 @@
 # Changelog
 
-All major milestones and architectural changes are recorded here.
+Structured history of major features and architectural changes. Continue appending to this file as the project evolves.
+
+---
+
+## [V2.1] – 2026-07 – Campaign Pacing (Phase 1)
+
+### Features
+- **Pacing module** at `/pacing/ittt-july` with KPI row and 2×2 tactic card grid
+- **Google Sheets integration** via service account (local file or inline JSON)
+- **Connection validation** — read-only worksheet/column inspection before sync
+- **ITTT July importer** — worksheet pattern filtering, region parsing, YouTube not-live rule
+- **Pacing calculations** — expected spend, weighted rollups, threshold classification
+- **Horizontal progress bars** per region with light color palette (red/green/blue)
+- **Admin sync** — manual sync button with audit log in `pacing_sync_runs`
+
+### Schema changes (run manually)
+- Added `pacing_views`, `pacing_campaign_rows`, `pacing_region_rollups`, `pacing_sync_runs`
+- Added `is_live` column on `pacing_campaign_rows`
+- Seeded `ittt-july` pacing view
+
+### Files added
+- `lib/pacing/*` — calculate, status, rollups, constants, view-import, load-overview
+- `lib/pacing-sync/*` — config, fetch-rows, run-sync, validate-connection, google-auth, column-headers
+- `components/pacing/*` — overview client, tactic card, bar, KPI row, legend, validation report
+- `app/(protected)/pacing/*` — pages, actions
+- `scripts/validate-pacing-connection.ts`
 
 ---
 
 ## [V2.0] – 2026-06 – Campaign Builder V2: Variant Architecture
 
-**Branch**: `feature/structure-builder-v2`
+### Features
+- **Variant hierarchy**: Social tactic supports Regular, Animated, Video, Carousel
+- **Dynamic tactic enablement**: Tactics without nameplates auto-disabled
+- **Variant sub-tabs** in Campaign Builder for Social
+- **Disabled tactic UI**: dashed border, "off" badge, tooltip
+- **Structure reconciliation**: generation prunes obsolete structures
 
-### New Features
-- **Variant hierarchy**: Social tactic now supports 4 creative variants: Regular, Animated, Video, Carousel
-- **Dynamic tactic enablement**: Tactics without any nameplates are automatically disabled and excluded from generation; no manual toggle needed
-- **Variant sub-tabs**: Social tactic tab in Campaign Builder shows pill-style sub-tabs for each variant
-- **Disabled tactic UI**: Disabled tactics shown with dashed border, "off" badge, tooltip explaining why
+### Schema changes (run manually)
+- `variant TEXT NOT NULL DEFAULT 'Regular'` on `campaign_structures` and `campaign_type_region_tactic_nameplates`
+- Unique indexes updated to include variant
 
-### Schema Changes (run manually)
-```sql
-ALTER TABLE campaign_structures
-  ADD COLUMN IF NOT EXISTS variant TEXT NOT NULL DEFAULT 'Regular';
-
-ALTER TABLE campaign_type_region_tactic_nameplates
-  ADD COLUMN IF NOT EXISTS variant TEXT NOT NULL DEFAULT 'Regular';
-
--- Unique indexes updated to include variant
-```
-
-### Files Changed
-- `lib/variants.ts` — new: `DEFAULT_VARIANT`, `SOCIAL_VARIANTS`, `variantKey()`, `parseVariantKey()`
-- `types/database.ts` — `variant` field added to `CampaignStructure` + `CampaignTypeRegionTacticNameplate`
-- `supabase/schema.sql` — additive ALTER TABLE blocks appended
-- `app/(protected)/campaigns/actions.ts` — `GenerateNodeInput` includes optional `variant`
-- `app/(protected)/campaign-types/actions.ts` — `TemplateRegionInput.tacticNameplates` includes optional `variant`
-- `app/(protected)/campaign-builder/[campaignId]/page.tsx` — composite `variantKey` map keys
-- `app/(protected)/campaign-types/[id]/page.tsx` — composite `variantKey` map keys
-- `components/campaign-type-builder.tsx` — Social variant sub-tabs, disabled hint, composite keys throughout
-- `app/(protected)/campaigns/[id]/page.tsx` — `variant` in structure query + `StructureData`
-- `components/tracker-workspace.tsx` — dedup tactic tabs by `tacticId`, union variant structures
+### Files changed
+- `lib/variants.ts` — new
+- `components/campaign-type-builder.tsx` — Social sub-tabs, composite keys
+- `app/(protected)/campaigns/actions.ts` — variant in generation
+- `components/tracker-workspace.tsx` — dedup tactic tabs by tacticId
 
 ---
 
 ## [V1.6] – 2026-06 – Dashboard V2 Layout
 
 ### Features
-- Dashboard redesigned from 3-row mixed-width layout to clean **3×2 equal-card grid**
-- Overall Progress card now includes embedded KPI row (Total Ads, Live/Active, Pending, Approval)
-- Separate "Overview" section removed (KPIs consolidated into Overall Progress card)
-- Tactic Overview and Region Overview "View detailed" footer links removed
-- Row 2 now: Daily Go-Live Trend | Pending Work by Region | Region × Tactic Matrix
+- Dashboard redesigned to **3×2 equal-card grid**
+- Overall Progress card includes embedded KPI row
+- Row 2: Daily Go-Live Trend | Pending Work by Region | Region × Tactic Matrix
 
-### Files Changed
-- `components/dashboard-client.tsx` — layout restructure, new `KpiBox` component, `CompletionCard` footer made optional
+### Files changed
+- `components/dashboard-client.tsx` — layout restructure
+- `components/dashboard-charts.tsx` — DonutChart, LineChart
 
 ---
 
-## [V1.5] – 2026 – Campaign Type Template System (V2 Builder)
+## [V1.5] – 2026 – Campaign Type Template System
 
 ### Features
-- Admin can configure campaign type templates (regions + languages + nameplates per tactic) in the DB
+- Admin configures campaign type templates in DB
 - DB-first template resolution with in-code fallback
-- Campaign Builder hub page at `/campaign-builder` grouping campaigns by type
-- `CampaignTypeBuilder` component serves both template editing and campaign building modes
-- Drag-and-drop nameplate and language selection per region
-- Quick-create for nameplates and languages inline
+- Campaign Builder hub at `/campaign-builder`
+- `CampaignTypeBuilder` dual-mode component
+- Quick-create nameplates and languages inline
 
-### Schema Changes
-- Added `campaign_types`, `campaign_type_regions`, `campaign_type_region_languages`, `campaign_type_region_tactic_nameplates` tables
+### Schema changes
+- Added `campaign_types`, `campaign_type_regions`, `campaign_type_region_languages`, `campaign_type_region_tactic_nameplates`
 
 ---
 
@@ -72,10 +81,9 @@ ALTER TABLE campaign_type_region_tactic_nameplates
 
 ### Features
 - Real-time campaign progress dashboard at `/dashboard`
-- 5 aggregation widgets: Overview KPIs, Tactic Overview, Region Overview, Region × Tactic Matrix, Daily Go-Live Trend, Pending by Region
-- Campaign type scope filter
-- `lib/dashboard-stats.ts` pure aggregation helpers
-- SVG `DonutChart` and `LineChart` components
+- 6 aggregation widgets with scope filter
+- `lib/dashboard-stats.ts` pure helpers
+- SVG DonutChart and LineChart
 
 ---
 
@@ -83,11 +91,9 @@ ALTER TABLE campaign_type_region_tactic_nameplates
 
 ### Features
 - Auto-generated in-market status reports from tracker history
-- Date range filter, campaign scope filter
-- `buildTimelineReport()` with Eastern Canada timezone, Oxford comma formatting
+- `buildTimelineReport()` with Eastern Canada timezone
 - "Fully Live by X" vs "X onwards" coverage logic
-- In-UI editor with validation engine
-- Copy + export
+- Timeline validation engine, in-UI editor, copy + export
 
 ---
 
@@ -95,9 +101,9 @@ ALTER TABLE campaign_type_region_tactic_nameplates
 
 ### Features
 - Drag-and-drop Kanban tracker UI
-- `campaign_tracker_items` table with status model
+- `campaign_tracker_items` with status model
 - `campaign_tracker_history` append-only log with Postgres trigger
-- Social tactic approval_pending intermediate status
+- Social `approval_pending` intermediate status
 - Progress bar and per-item history modal
 
 ---
@@ -105,8 +111,8 @@ ALTER TABLE campaign_type_region_tactic_nameplates
 ## [V1.1] – 2026 – Campaign Structures
 
 ### Features
-- `campaign_structures`, `campaign_structure_languages`, `campaign_structure_nameplates` tables
-- `generateCampaignStructures()` server action (idempotent, additive)
+- `campaign_structures`, `campaign_structure_languages`, `campaign_structure_nameplates`
+- `generateCampaignStructures()` server action
 - Structure Builder classic UI
 
 ---
@@ -114,9 +120,15 @@ ALTER TABLE campaign_type_region_tactic_nameplates
 ## [V1.0] – 2026 – Foundation
 
 ### Features
-- Next.js 16 App Router + Supabase project setup
-- Supabase Auth with `profiles` table (admin/team roles)
-- Protected layout with auth gate
-- Home page: Campaigns list + Language library + Nameplate library
+- Next.js 16 App Router + Supabase
+- Supabase Auth with `profiles` (admin/team roles)
+- Protected layout with auth gate + sidebar navigation
+- Home page: campaigns list + language/nameplate libraries
 - Campaign CRUD
 - Global tactics, regions, languages, nameplates libraries
+
+---
+
+## Documentation
+
+- [V2.1] – 2026-07 – Project Brain knowledge base created (`docs/brain.md` and module docs)

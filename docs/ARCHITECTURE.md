@@ -1,287 +1,329 @@
 # Architecture
 
+Work Tracker is a **server-first** Next.js 16 App Router application backed by Supabase PostgreSQL. Data is fetched in Server Components and Server Actions; Client Components handle interactivity only.
+
+---
+
 ## System Overview
 
-WorkTracker is a Next.js 16 App Router application backed by Supabase (PostgreSQL). It follows a server-first pattern: data is fetched in Server Components and Server Actions, with Client Components handling only interactivity.
-
----
-
-## High-Level Data Flow
-
-```
-Campaign Type (admin template)
-       │
-       │  Admin configures regions, tactics,
-       │  nameplates, languages, variants
-       ▼
-Campaign (admin creates instance)
-       │
-       │  Admin clicks "Generate Structure"
-       ▼
-Campaign Structures  ←────────────────────────────────────────────────┐
-       │                                                               │
-       │  Auto-generates tracker items (nameplate × language)          │
-       ▼                                                               │
-Campaign Tracker Items  ←── Team updates status (drag-and-drop)        │
-       │                                                               │
-       │  Postgres trigger fires on every status change                │
-       ▼                                                               │
-Campaign Tracker History (append-only event log)                       │
-       │                                                               │
-       ├──► Timeline: reads history, generates in-market report        │
-       │                                                               │
-       └──► Dashboard: aggregates tracker items for KPIs               │
-                                                                       │
-lib/templates.ts resolvesCampaignTypeTemplate ─────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph client [Browser]
+        CC[Client Components]
+    end
+    subgraph nextjs [Next.js Server]
+        RSC[Server Components]
+        SA[Server Actions]
+        Proxy[proxy.ts — session refresh]
+    end
+    subgraph external [External Services]
+        SB[(Supabase PostgreSQL + Auth)]
+        GS[Google Sheets API]
+    end
+    CC -->|invoke| SA
+    RSC -->|read| SB
+    SA -->|read/write| SB
+    SA -->|fetch| GS
+    Proxy -->|refresh cookies| SB
 ```
 
 ---
 
-## Module Architecture
+## Routing
 
-### 1. Campaign Type Template System
+All authenticated routes live under `app/(protected)/` with a shared layout that gates auth and renders `AppSidebar`.
 
-**Purpose**: Define the structure of a campaign before any campaign is created.
+| URL | File | Purpose |
+|---|---|---|
+| `/` | redirects via `proxy.ts` | → `/dashboard` |
+| `/login` | `app/login/page.tsx` | Email/password login |
+| `/dashboard` | `app/(protected)/dashboard/page.tsx` | KPI dashboard |
+| `/tracker` | `app/(protected)/tracker/page.tsx` | Resolves latest campaign → tracker |
+| `/campaigns/[id]` | `app/(protected)/campaigns/[id]/(tracker)/page.tsx` | Work Tracker Kanban |
+| `/campaign-builder` | `app/(protected)/campaign-builder/page.tsx` | Campaign hub by type |
+| `/campaign-builder/[id]` | `app/(protected)/campaign-builder/[campaignId]/page.tsx` | Per-campaign structure editor |
+| `/campaign-types/[id]` | `app/(protected)/campaign-types/[id]/page.tsx` | Campaign type template editor |
+| `/timeline` | `app/(protected)/timeline/page.tsx` | Timeline generator |
+| `/pacing` | `app/(protected)/pacing/page.tsx` | Redirects → `/pacing/ittt-july` |
+| `/pacing/ittt-july` | `app/(protected)/pacing/ittt-july/page.tsx` | ITTT July pacing overview |
+| `/pacing/[viewSlug]/[tacticSlug]` | `app/(protected)/pacing/[viewSlug]/[tacticSlug]/page.tsx` | Tactic detail (future) |
 
-**Files**:
-- `app/(protected)/campaign-types/[id]/page.tsx` — server loader
-- `app/(protected)/campaign-types/actions.ts` — `saveCampaignTypeTemplate()`
-- `components/campaign-type-builder.tsx` — UI component (also used in Campaign Builder mode)
-- `lib/campaign-templates.ts` — in-code fallback templates
-- `lib/templates.ts` — DB-first template resolver
+Legacy routes still exist under `/campaigns/[id]/builder`, `/structure`, `/tracker`, `/regions/` but the primary flows use Campaign Builder and `/campaigns/[id]`.
 
-**Tables**:
-```
-campaign_types
-  └── campaign_type_regions
-        ├── campaign_type_region_languages
-        └── campaign_type_region_tactic_nameplates  (includes variant column)
-```
-
-**Flow**:
-1. Admin navigates to `/campaign-types/[id]`
-2. Page loads regions, languages, tactics, nameplates from DB
-3. `CampaignTypeBuilder` renders the editor
-4. Admin configures per-region: selected languages + nameplates per tactic+variant
-5. Save → `saveCampaignTypeTemplate()` upserts all rows
-
----
-
-### 2. Campaign Builder
-
-**Purpose**: Configure and generate the structure for a specific campaign.
-
-**Files**:
-- `app/(protected)/campaign-builder/page.tsx` — hub listing all campaigns grouped by type
-- `app/(protected)/campaign-builder/[campaignId]/page.tsx` — per-campaign editor loader
-- `components/campaign-type-builder.tsx` — same component, "campaign mode"
-- `app/(protected)/campaigns/actions.ts` — `generateCampaignStructures()`
-
-**Flow**:
-1. Admin navigates to `/campaign-builder/[campaignId]`
-2. Page resolves the campaign's type → fetches template (DB-first, then fallback)
-3. `CampaignTypeBuilder` loads with pre-populated template defaults
-4. Admin adjusts nameplates/languages for this specific campaign
-5. Generate → `generateCampaignStructures()` upserts structures + tracker items
-
-**Key: Tactic Enablement Rule**
-A tactic is **Enabled** if it has ≥1 nameplate in any region+variant combination.
-A tactic is **Disabled** if all its nameplate sets are empty.
-Disabled tactics are excluded from generation automatically — no manual toggle required.
-
----
-
-### 3. Work Tracker
-
-**Purpose**: Team members update ad statuses from Pending → Live.
-
-**Files**:
-- `app/(protected)/campaigns/[id]/page.tsx` — server loader
-- `components/tracker-workspace.tsx` — drag-and-drop UI
-
-**Flow**:
-1. Page fetches: campaign, structures, tracker items, nameplates, languages
-2. `TrackerWorkspace` renders with region sidebar + tactic tabs
-3. User selects region → selects tactic → drag items between columns
-4. Batch-save updates `campaign_tracker_items.status` in Supabase
-5. Postgres trigger fires → writes to `campaign_tracker_history`
-
-**Variant behaviour in Tracker**:
-- Tactic tabs are deduplicated by `tacticId` (Social variants all appear under "Social")
-- Filtered items union all variant structures for a given (region, tactic)
-
----
-
-### 4. Campaign Timeline
-
-**Purpose**: Auto-generate an in-market status report from the event log.
-
-**Files**:
-- `app/(protected)/timeline/page.tsx` — UI + filter controls
-- `app/(protected)/timeline/actions.ts` — `generateTimeline()` (read-only)
-- `lib/timeline.ts` — `buildTimelineReport()`, grouping logic
-- `lib/timeline-validation.ts` — validation engine
-- `lib/timeline-export.ts` — export helpers
-- `components/timeline-workspace.tsx` — full UI including preview, edit, copy, export
-
-**Flow**:
-1. Admin selects campaign type + optional specific campaign + date range
-2. `generateTimeline()` fetches history rows, resolves structure info, builds events
-3. `buildTimelineReport()` groups events by tactic → region → nameplate → language
-4. Report is displayed with Oxford-comma formatting and "Fully Live by X" / "onwards" logic
-5. Admin can edit the report in-UI, copy to clipboard, or export
-
-**Important**: Timeline is **read-only**. It never mutates any table.
-
----
-
-### 5. Dashboard
-
-**Purpose**: Real-time KPI aggregation across all active campaigns.
-
-**Files**:
-- `app/(protected)/dashboard/page.tsx` — server: 3-round parallel fetch
-- `lib/dashboard-stats.ts` — pure aggregation helpers
-- `components/dashboard-client.tsx` — 3×2 grid UI with charts
-- `components/dashboard-charts.tsx` — `DonutChart`, `DonutLegend`, `LineChart`
-
-**Flow**:
-1. Server fetches: active campaigns → structures → tracker items + history (3 parallel rounds)
-2. Items are flattened into `DashItem[]` (type, regionParent, tactic, status)
-3. Client receives the flat list + `TrendCount[]` for the trend chart
-4. Client filters by scope (All / specific campaign type) and calls pure stat helpers
-5. All 6 dashboard cards are computed in `useMemo` on the client
-
----
-
-## Routing Structure
+### Route tree
 
 ```
 app/
-├── (protected)/
-│   ├── layout.tsx              Auth gate + TopNav
-│   ├── page.tsx                / → Home (campaigns + libraries)
-│   │
-│   ├── dashboard/
-│   │   └── page.tsx            /dashboard
-│   │
-│   ├── campaign-builder/
-│   │   ├── page.tsx            /campaign-builder (hub)
-│   │   └── [campaignId]/
-│   │       └── page.tsx        /campaign-builder/[id]
-│   │
-│   ├── campaign-types/
-│   │   ├── page.tsx            /campaign-types (redirect/list)
-│   │   ├── actions.ts          saveCampaignTypeTemplate, create/rename/delete
-│   │   └── [id]/
-│   │       └── page.tsx        /campaign-types/[id]
-│   │
-│   ├── campaigns/
-│   │   ├── actions.ts          generateCampaignStructures, quickCreate*
-│   │   └── [id]/
-│   │       ├── page.tsx        /campaigns/[id] → Work Tracker
-│   │       ├── builder/        Structure Builder V2 (legacy path)
-│   │       ├── structure/      Classic structure view
-│   │       ├── tracker/        Classic tracker view
-│   │       └── regions/        Region management
-│   │
-│   └── timeline/
-│       ├── page.tsx            /timeline
-│       └── actions.ts          generateTimeline
-│
-├── auth/                       Auth callback
-└── login/                      Login page
+├── layout.tsx                          Root layout (fonts, globals)
+├── login/page.tsx                      Public login
+├── auth/signout/route.ts               Sign-out handler
+└── (protected)/
+    ├── layout.tsx                      Auth gate + AppSidebar + PageTransition
+    ├── page.tsx                        Home (campaigns + libraries)
+    ├── dashboard/page.tsx
+    ├── tracker/page.tsx
+    ├── timeline/
+    │   ├── page.tsx
+    │   └── actions.ts                  generateTimeline()
+    ├── campaign-builder/
+    │   ├── layout.tsx
+    │   ├── page.tsx
+    │   └── [campaignId]/page.tsx
+    ├── campaign-types/
+    │   ├── page.tsx
+    │   ├── actions.ts                  saveCampaignTypeTemplate()
+    │   └── [id]/page.tsx
+    ├── campaigns/
+    │   ├── actions.ts                  generateCampaignStructures(), CRUD
+    │   └── [id]/(tracker)/page.tsx
+    └── pacing/
+        ├── page.tsx                    redirect
+        ├── actions.ts                  sync, validate, load overview
+        └── ittt-july/page.tsx
 ```
 
 ---
 
-## Authentication Architecture
+## Authentication
 
-```
-Supabase Auth
-    │
-    ▼
-profiles table  (id FK → auth.users.id, role: admin|team)
-    │
-    ▼
-lib/auth.ts
-  ├── getSessionProfile()   cached per-request, returns {userId, profile}
-  ├── requireUser()         throws if not signed in
-  ├── requireAdmin()        throws if not admin
-  └── isAdmin()             boolean for UI gating
-    │
-    ▼
-Every Server Action calls requireAdmin() or requireUser()
-Every sensitive Server Component checks isAdmin()
+```mermaid
+sequenceDiagram
+    participant Browser
+    participant Proxy as proxy.ts
+    participant Layout as Protected Layout
+    participant Auth as lib/auth.ts
+    participant SB as Supabase Auth
+
+    Browser->>Proxy: Request /dashboard
+    Proxy->>SB: getUser() + refresh cookies
+    alt No user
+        Proxy->>Browser: Redirect /login
+    else Authenticated
+        Proxy->>Layout: Continue
+        Layout->>Auth: getSessionProfile()
+        Auth->>SB: getUser() + profiles query
+        Layout->>Browser: Render with sidebar
+    end
 ```
 
-**Security model**: UI-level role gating is UX convenience only. The server always re-verifies.
+**Files:**
+- `proxy.ts` — Next.js 16 proxy layer (formerly middleware); calls `updateSession()` from `lib/supabase/proxy.ts`
+- `lib/auth.ts` — `getSessionProfile()`, `requireUser()`, `requireAdmin()`, `isAdmin()`
+- `lib/auth/remember-me.ts` — session-only cookie option for "remember me" toggle
+
+**Roles** (`profiles.role`):
+- `admin` — full access: builder, generation, sync, template editing
+- `team` — tracker status updates, read-only elsewhere
+
+**Security model:** UI role gating is UX convenience. Every Server Action re-verifies via `requireAdmin()` or `requireUser()`. Server Actions are reachable via direct POST — never trust client-sent role data.
+
+---
+
+## Server Actions
+
+All mutations use `"use server"` files co-located with routes:
+
+| File | Key actions |
+|---|---|
+| `campaigns/actions.ts` | `generateCampaignStructures()`, `deleteCampaign()`, `quickCreateNameplate()`, `quickCreateLanguage()` |
+| `campaign-types/actions.ts` | `saveCampaignTypeTemplate()`, create/rename/delete campaign types |
+| `timeline/actions.ts` | `generateTimeline()` (read-only) |
+| `pacing/actions.ts` | `getPacingOverview()`, `syncPacingView()`, `validatePacingConnection()` |
+
+**Pattern:**
+
+```typescript
+export async function someAction(input: Input): Promise<Result> {
+  await requireAdmin();                    // Always first
+  const supabase = await createClient();
+  // ... perform work
+  revalidatePath("/relevant-path");
+  return { ok: true };
+}
+```
+
+Pacing actions use `unstable_noStore()` to prevent stale cached data.
+
+---
+
+## Supabase Access
+
+Two client factories in `lib/supabase/`:
+
+| File | Usage |
+|---|---|
+| `server.ts` | `await createClient()` — Server Components + Server Actions (reads cookies) |
+| `client.ts` | Synchronous — Client Components (rare) |
+| `env.ts` | `getSupabaseEnv()` — URL + anon key |
+| `proxy.ts` | Session refresh in proxy layer |
+
+Env vars: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+
+---
+
+## Google Sheets Integration
+
+Pacing sync uses a Google Cloud **service account** with Sheets API access.
+
+**Files:**
+- `lib/pacing-sync/google-auth.ts` — `getGoogleSheetsClient()`
+- `lib/pacing-sync/config.ts` — column aliases, env var helpers
+- `lib/pacing-sync/fetch-rows.ts` — read worksheet rows
+- `lib/pacing-sync/run-sync.ts` — upsert to Supabase + recompute rollups
+- `lib/pacing-sync/validate-connection.ts` — read-only validation
+
+**Credential priority:**
+1. `GOOGLE_SERVICE_ACCOUNT_JSON` — inline JSON (Vercel)
+2. `GOOGLE_APPLICATION_CREDENTIALS` — file path (local: `secrets/google-service-account.json`)
+
+See [deployment.md](./deployment.md) and [pacing.md](./pacing.md).
 
 ---
 
 ## State Management
 
-WorkTracker intentionally minimizes client state:
+Work Tracker intentionally minimizes client state:
 
-| Data | How managed |
+| Data | Management |
 |---|---|
-| Campaign structures, tracker items | Server Components fetch, passed as props |
-| Tracker item status changes | Local React state, batch-saved on demand |
-| Campaign Type Builder selections | Local React state in `CampaignTypeBuilder` |
-| Timeline report (after generation) | Local React state in `TimelineWorkspace` |
-| Dashboard scope filter | Local `useState` in `DashboardClient` |
-| Auth / session | Supabase SSR client (no Zustand) |
+| Campaign structures, tracker items | Server Components fetch → props |
+| Tracker status changes | Local React state → batch save |
+| CampaignTypeBuilder selections | Local state in `campaign-type-builder.tsx` |
+| Timeline report | Local state in `timeline-workspace.tsx` after generation |
+| Dashboard scope filter | `useState` in `dashboard-client.tsx` |
+| Pacing sync/validate | `useTransition` in `pacing-overview-client.tsx` |
+| Auth session | Supabase SSR cookies |
 
-Zustand is a listed dependency but is not currently used for primary state. It is available for future complex shared state needs.
+Zustand is listed in `package.json` but is not used for primary state.
 
 ---
 
-## Server Actions Pattern
+## Component Hierarchy
 
-All mutations use Next.js Server Actions (`"use server"` files):
+```mermaid
+flowchart TD
+    PL["(protected)/layout.tsx"]
+    SB[AppSidebar]
+    PT[PageTransition]
 
-```typescript
-// Pattern used throughout
-export async function someAction(input: SomeInput): Promise<Result> {
-  await requireAdmin();                    // Always re-verify auth
-  const supabase = await createClient();  // Create server-side Supabase client
-  // ... perform mutations
-  revalidatePath("/some-path");           // Invalidate cache
-  return { ok: true };
-}
+    PL --> SB
+    PL --> PT
+
+    PT --> DC[DashboardClient]
+    PT --> TW[TrackerWorkspace]
+    PT --> CTB[CampaignTypeBuilder]
+    PT --> TLW[TimelineWorkspace]
+    PT --> POC[PacingOverviewClient]
+
+    POC --> PKR[PacingKpiRow]
+    POC --> PTC[PacingTacticCard]
+    PTC --> PB[PacingBar]
+
+    TW --> TB[TrackerBoard]
+    TW --> TH[TrackerHeader]
+    TB --> TNC[TrackerNameplateCard]
+
+    DC --> DCH[DashboardCharts]
 ```
 
-Server Action files are co-located with their route segments:
-- `app/(protected)/campaigns/actions.ts`
-- `app/(protected)/campaign-types/actions.ts`
-- `app/(protected)/timeline/actions.ts`
+### Key components
+
+| Component | File | Role |
+|---|---|---|
+| `AppSidebar` | `components/app-sidebar.tsx` | Navigation: Dashboard, Tracker, Builder, Timeline, Pacing |
+| `TrackerWorkspace` | `components/tracker-workspace.tsx` | Region sidebar + tactic tabs + Kanban |
+| `CampaignTypeBuilder` | `components/campaign-type-builder.tsx` | Template + campaign structure editor |
+| `TimelineWorkspace` | `components/timeline-workspace.tsx` | Filter, generate, edit, copy, export |
+| `DashboardClient` | `components/dashboard-client.tsx` | 3×2 KPI grid with scope filter |
+| `PacingOverviewClient` | `components/pacing/pacing-overview-client.tsx` | KPI row + 2×2 tactic cards + admin sync |
 
 ---
 
-## Database Connection
+## Data Flow by Module
 
-Two Supabase client factories in `lib/supabase/`:
-- `server.ts` — async, reads cookies from Next.js request context (RSC + Server Actions)
-- `client.ts` — synchronous, for Client Components (if needed)
+### Campaign Builder → Tracker
 
-All Server Components and Server Actions use `await createClient()` from `lib/supabase/server.ts`.
+```mermaid
+flowchart LR
+    A[saveCampaignTypeTemplate] --> B[campaign_type_* tables]
+    C[generateCampaignStructures] --> D[campaign_structures]
+    C --> E[campaign_structure_languages]
+    C --> F[campaign_structure_nameplates]
+    C --> G[campaign_tracker_items]
+    H[Tracker drag-and-drop] --> I[status update]
+    I --> J[log_tracker_status_change trigger]
+    J --> K[campaign_tracker_history]
+```
+
+### Timeline (read-only)
+
+```
+campaign_tracker_history
+  → generateTimeline() joins structures, nameplates, languages
+  → buildTimelineReport() groups by tactic → region → nameplate
+  → TimelineWorkspace displays editable in-memory report
+```
+
+### Dashboard
+
+```
+Server: 3-round parallel fetch (campaigns → structures → items + history)
+  → flatten to DashItem[]
+  → DashboardClient filters by scope
+  → lib/dashboard-stats.ts pure helpers compute each card
+```
+
+### Pacing
+
+```
+Google Sheets
+  → fetchAllTacticSheetRows()
+  → classifyRowForPacingView() filters by worksheet pattern + region
+  → enrichCampaignRow() calculates pacing %
+  → upsert pacing_campaign_rows
+  → recompute pacing_region_rollups
+  → loadPacingOverview() → PacingOverviewClient
+```
 
 ---
 
 ## Parallel Data Fetching
 
-Server Components use `Promise.all()` to fetch data in parallel:
+Every page loader uses `Promise.all()` for independent queries:
 
 ```typescript
-const [
-  { data: campaign },
-  { data: structures },
-  { data: trackerItems },
-] = await Promise.all([
-  supabase.from("campaigns").select(...)...,
-  supabase.from("campaign_structures").select(...)...,
-  supabase.from("campaign_tracker_items").select(...)...,
+const [campaign, structures, trackerItems, tactics] = await Promise.all([
+  supabase.from("campaigns").select(...),
+  supabase.from("campaign_structures").select(...),
+  supabase.from("campaign_tracker_items").select(...),
+  supabase.from("tactics").select(...),
 ]);
 ```
 
-This pattern is used in every page loader for performance.
+The dashboard page uses a 3-round parallel strategy documented in [modules.md](./modules.md).
+
+---
+
+## Error Handling
+
+- Server actions return discriminated unions: `{ ok: true, ... } | { ok: false, error: string }`
+- `AuthorizationError` from `lib/auth.ts` is caught and converted to user-facing messages
+- Pacing sync collects warnings per-row without aborting the entire run
+- Google Sheets validation returns a structured report with per-worksheet column mapping
+
+---
+
+## Key lib/ Modules
+
+| Module | Files | Purpose |
+|---|---|---|
+| Auth | `lib/auth.ts` | Session + role checks |
+| Variants | `lib/variants.ts` | Social variant constants + key helpers |
+| Templates | `lib/templates.ts`, `lib/campaign-templates.ts` | DB-first template resolution |
+| Tracker | `lib/tracker.ts` | Resolve latest tracker campaign |
+| Timeline | `lib/timeline.ts`, `lib/timeline-validation.ts`, `lib/timeline-export.ts` | Report model + validation |
+| Dashboard | `lib/dashboard-stats.ts` | Pure aggregation helpers |
+| Pacing | `lib/pacing/*` | Calculations, rollups, status, constants |
+| Pacing Sync | `lib/pacing-sync/*` | Google Sheets fetch, sync, validation |
+| Structure sync | `lib/sync-campaign-structure.ts` | Per-structure language/nameplate/item sync |
+| Cleanup | `lib/region-structure-cleanup.ts` | Prune obsolete structures after generation |

@@ -194,6 +194,69 @@ export type TrackerItem = {
   updated_at: string;
 };
 
+/** Pacing view tab (ITTT July, future Newcomer, …). */
+export type PacingView = {
+  id: string;
+  slug: string;
+  label: string;
+  campaign_type: string;
+  active: boolean;
+  created_at: string;
+};
+
+/** One synced Google Sheet campaign row. */
+export type PacingCampaignRowDb = {
+  id: string;
+  pacing_view_id: string;
+  tactic_id: string;
+  external_row_key: string;
+  campaign_name_raw: string;
+  campaign_type: string;
+  region_code: string;
+  budget: number;
+  amount_spent: number;
+  flight_start: string | null;
+  flight_end: string | null;
+  pacing_pct: number | null;
+  pacing_status: string;
+  is_active: boolean;
+  is_live: boolean;
+  last_synced_at: string;
+  raw_payload: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** Precomputed region rollup for tactic cards. */
+export type PacingRegionRollupDb = {
+  id: string;
+  pacing_view_id: string;
+  tactic_id: string;
+  region_code: string;
+  sort_order: number;
+  campaign_count: number;
+  total_budget: number;
+  total_spent: number;
+  total_expected: number;
+  pacing_pct: number | null;
+  under_count: number;
+  on_count: number;
+  over_count: number;
+  computed_at: string;
+};
+
+export type PacingSyncRun = {
+  id: string;
+  pacing_view_id: string | null;
+  status: string;
+  rows_upserted: number;
+  rows_deactivated: number;
+  warnings: unknown;
+  error_message: string | null;
+  started_at: string;
+  finished_at: string | null;
+};
+
 /**
  * Minimal Supabase `Database` shape consumed by the typed clients.
  * Extend the `Tables` map as new tables are added in later phases.
@@ -483,6 +546,134 @@ export type Database = {
           created_at?: string;
         };
         Update: Record<string, never>;
+        Relationships: [];
+      };
+      pacing_views: {
+        Row: PacingView;
+        Insert: {
+          id?: string;
+          slug: string;
+          label: string;
+          campaign_type: string;
+          active?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          slug?: string;
+          label?: string;
+          campaign_type?: string;
+          active?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      pacing_campaign_rows: {
+        Row: PacingCampaignRowDb;
+        Insert: {
+          id?: string;
+          pacing_view_id: string;
+          tactic_id: string;
+          external_row_key: string;
+          campaign_name_raw: string;
+          campaign_type: string;
+          region_code: string;
+          budget?: number;
+          amount_spent?: number;
+          flight_start?: string | null;
+          flight_end?: string | null;
+          pacing_pct?: number | null;
+          pacing_status?: string;
+          is_active?: boolean;
+          is_live?: boolean;
+          last_synced_at?: string;
+          raw_payload?: Record<string, unknown> | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          pacing_view_id?: string;
+          tactic_id?: string;
+          external_row_key?: string;
+          campaign_name_raw?: string;
+          campaign_type?: string;
+          region_code?: string;
+          budget?: number;
+          amount_spent?: number;
+          flight_start?: string | null;
+          flight_end?: string | null;
+          pacing_pct?: number | null;
+          pacing_status?: string;
+          is_active?: boolean;
+          is_live?: boolean;
+          last_synced_at?: string;
+          raw_payload?: Record<string, unknown> | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      pacing_region_rollups: {
+        Row: PacingRegionRollupDb;
+        Insert: {
+          id?: string;
+          pacing_view_id: string;
+          tactic_id: string;
+          region_code: string;
+          sort_order?: number;
+          campaign_count?: number;
+          total_budget?: number;
+          total_spent?: number;
+          total_expected?: number;
+          pacing_pct?: number | null;
+          under_count?: number;
+          on_count?: number;
+          over_count?: number;
+          computed_at?: string;
+        };
+        Update: {
+          id?: string;
+          pacing_view_id?: string;
+          tactic_id?: string;
+          region_code?: string;
+          sort_order?: number;
+          campaign_count?: number;
+          total_budget?: number;
+          total_spent?: number;
+          total_expected?: number;
+          pacing_pct?: number | null;
+          under_count?: number;
+          on_count?: number;
+          over_count?: number;
+          computed_at?: string;
+        };
+        Relationships: [];
+      };
+      pacing_sync_runs: {
+        Row: PacingSyncRun;
+        Insert: {
+          id?: string;
+          pacing_view_id?: string | null;
+          status?: string;
+          rows_upserted?: number;
+          rows_deactivated?: number;
+          warnings?: unknown;
+          error_message?: string | null;
+          started_at?: string;
+          finished_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          pacing_view_id?: string | null;
+          status?: string;
+          rows_upserted?: number;
+          rows_deactivated?: number;
+          warnings?: unknown;
+          error_message?: string | null;
+          started_at?: string;
+          finished_at?: string | null;
+        };
         Relationships: [];
       };
     };

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   ChartLine,
   ClipboardList,
+  Gauge,
   LayoutDashboard,
   LayoutGrid,
   List,
@@ -26,22 +27,28 @@ const links = [
     icon: LayoutDashboard,
   },
   {
+    label: "Campaign Pacing",
+    href: "/pacing",
+    match: /^\/pacing/,
+    icon: Gauge,
+  },
+  {
     label: "Tracker",
     href: "/tracker",
     match: /^\/tracker|^\/campaigns\//,
     icon: ClipboardList,
   },
   {
-    label: "Campaign Builder",
-    href: "/campaign-builder",
-    match: /^\/campaign-builder|^\/campaign-types/,
-    icon: LayoutGrid,
-  },
-  {
     label: "Campaign Timeline",
     href: "/timeline",
     match: /^\/timeline/,
     icon: List,
+  },
+  {
+    label: "Campaign Builder",
+    href: "/campaign-builder",
+    match: /^\/campaign-builder|^\/campaign-types/,
+    icon: LayoutGrid,
   },
 ] as const;
 

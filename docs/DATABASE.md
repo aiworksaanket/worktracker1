@@ -1,324 +1,330 @@
 # Database
 
-All types are defined in `types/database.ts`. The full schema is in `supabase/schema.sql`.
+The canonical schema is `supabase/schema.sql`. All types are mirrored in `types/database.ts`.
 
-> **Schema changes must be applied manually** in the Supabase SQL editor. The `schema.sql` file is always additive and idempotent — safe to re-run.
+> **Schema changes are applied manually** in the Supabase SQL Editor. The file is always additive and idempotent. Never auto-migrate.
 
----
-
-## Table Categories
-
-| Category | Tables |
-|---|---|
-| **Auth** | `profiles` |
-| **Global Library** | `tactics`, `regions`, `languages`, `nameplates` |
-| **Campaign** | `campaigns` |
-| **Campaign Type Templates** | `campaign_types`, `campaign_type_regions`, `campaign_type_region_languages`, `campaign_type_region_tactic_nameplates` |
-| **Generated Structures** | `campaign_structures`, `campaign_structure_languages`, `campaign_structure_nameplates` |
-| **Runtime Tracker** | `campaign_tracker_items`, `campaign_tracker_history` |
-
----
-
-## Table Reference
-
-### `profiles`
-
-Links 1:1 to Supabase `auth.users`. Created manually alongside the auth user.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | FK → auth.users.id |
-| `full_name` | text nullable | Display name |
-| `role` | enum `user_role` | `admin` or `team` |
-| `created_at` | timestamptz | Auto-set |
-
-**Business usage**: Every authenticated user has a profile. Role determines what they can do.
-
----
-
-### `tactics`
-
-Global tactic library. All tactics apply to every campaign type.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `name` | text | e.g. "Display", "Demand Gen", "YouTube", "Social", "3P Tags" |
-| `active` | boolean | Soft delete; only active tactics shown in UI |
-| `created_at` | timestamptz | |
-
-**Display order**: Controlled by `TACTIC_DISPLAY_ORDER` in `lib/campaign-templates.ts`, not by DB sort order.
-
-**Enablement rule**: A tactic is "Enabled" for a campaign type if ≥1 nameplate is assigned to it in the template. Disabled tactics are excluded from generation.
-
----
-
-### `regions`
-
-Global region library. Currently not used as a FK in structures (regions are stored as text).
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `name` | text | e.g. "CEN", "PAC", "PRA" |
-| `active` | boolean | Soft delete |
-| `created_at` | timestamptz | |
-
----
-
-### `languages`
-
-Global language library. ISO-style language codes.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `code` | text | e.g. "ENG", "FRE", "CHS", "CHT", "HIN", "PUN" |
-| `active` | boolean | Soft delete |
-| `created_at` | timestamptz | |
-
----
-
-### `nameplates`
-
-Vehicle model nameplates. Each nameplate belongs to a tactic category.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `name` | text | e.g. "Tacoma", "Corolla", "RAV4" |
-| `category` | text nullable | Tactic category: "Display", "Demand Gen", "Social", "YouTube", or null |
-| `audience` | text nullable | Optional audience segment, e.g. "FamilyBuilders" |
-| `active` | boolean | Soft delete |
-| `created_at` | timestamptz | |
-
----
-
-### `campaigns`
-
-Campaign instances. Each campaign belongs to a campaign type.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `name` | text | e.g. "P&S 2025 Q3" |
-| `campaign_type` | text | Name of the campaign type (NOT a FK — stored as text) |
-| `start_date` | date nullable | Campaign start |
-| `end_date` | date nullable | Campaign end |
-| `status` | enum `campaign_status` | `active`, `locked`, or `archived` |
-| `copied_from_campaign_id` | uuid nullable | Source campaign if copied |
-| `created_at` | timestamptz | |
-
-**Note**: `campaign_type` is stored as text for flexibility. It is matched to `campaign_types.name` at query time.
-
----
-
-### `campaign_types`
-
-Admin-defined campaign type definitions. These are the templates.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `name` | text | e.g. "P&S", "ITTT", "Newcomer" |
-| `active` | boolean | Soft delete |
-| `created_at` | timestamptz | |
-
----
-
-### `campaign_type_regions`
-
-Defines the region/sub-region hierarchy for a campaign type template.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `campaign_type_id` | uuid FK → campaign_types | |
-| `region_name` | text | Leaf region name, e.g. "CEN", "OTDA", "VTDA" |
-| `parent_region_name` | text nullable | Parent group, e.g. "CEN" groups "OTDA", "SWOTDA", "NOTDA" |
-| `sort_order` | integer | Controls display order |
-| `created_at` | timestamptz | |
-
-**Unique key**: `(campaign_type_id, region_name)`
-
----
-
-### `campaign_type_region_languages`
-
-Default languages selected for a region in a campaign type template.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `campaign_type_region_id` | uuid FK → campaign_type_regions | |
-| `language_id` | uuid FK → languages | |
-| `created_at` | timestamptz | |
-
-**Replaced on save** — all existing rows for a region are deleted, then re-inserted.
-
----
-
-### `campaign_type_region_tactic_nameplates`
-
-Default nameplates assigned per (region, tactic, variant) in a campaign type template.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `campaign_type_region_id` | uuid FK → campaign_type_regions | |
-| `tactic_id` | uuid FK → tactics | |
-| `variant` | text | Creative variant. DEFAULT `'Regular'`. e.g. "Regular", "Animated", "Video", "Carousel" |
-| `nameplate_id` | uuid FK → nameplates | |
-| `created_at` | timestamptz | |
-
-**Unique key**: `(campaign_type_region_id, tactic_id, variant, nameplate_id)`
-
-**Replaced on save** — scoped delete per `(region, tactic, variant)`, then re-insert.
-
-**Variant behaviour**: Non-Social tactics always use `variant = 'Regular'`. Social tactic can have up to 4 variant entries per nameplate.
-
----
-
-### `campaign_structures`
-
-One row per unique `(campaign, tactic, region, variant)`. Created by `generateCampaignStructures()`.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `campaign_id` | uuid FK → campaigns | |
-| `tactic_id` | uuid FK → tactics | |
-| `region_name` | text | Plain text — no FK to regions table |
-| `variant` | text | Creative variant. DEFAULT `'Regular'` for backward compatibility |
-| `created_at` | timestamptz | |
-
-**Unique key**: `(campaign_id, tactic_id, region_name, variant)` — enforced by index `uq_campaign_structure_variant`
-
-**Why text region?** Flexibility: region names in structures may differ from the global regions library. Regions are stored as text for forward compatibility.
-
----
-
-### `campaign_structure_languages`
-
-Languages active for a campaign structure.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `campaign_structure_id` | uuid FK → campaign_structures | |
-| `language_id` | uuid FK → languages | |
-| `created_at` | timestamptz | |
-
-**Additive only** — generation inserts missing rows, never deletes.
-
----
-
-### `campaign_structure_nameplates`
-
-Nameplates active for a campaign structure.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `campaign_structure_id` | uuid FK → campaign_structures | |
-| `nameplate_id` | uuid FK → nameplates | |
-| `created_at` | timestamptz | |
-
-**Additive only** — generation inserts missing rows, never deletes.
-
----
-
-### `campaign_tracker_items`
-
-One execution-state row per `(campaign_structure, nameplate, language)`.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `campaign_id` | uuid FK → campaigns | Denormalized for convenience queries |
-| `campaign_structure_id` | uuid FK → campaign_structures | |
-| `nameplate_id` | uuid FK → nameplates | |
-| `language_id` | uuid FK → languages | |
-| `status` | text | `pending`, `approval_pending`, or `live` |
-| `created_at` | timestamptz | |
-| `updated_at` | timestamptz | Auto-updated by `set_updated_at` trigger |
-
-**Unique key**: `(campaign_structure_id, nameplate_id, language_id)`
-
-**Status transitions**:
-- Standard tactics: `pending → live`
-- Social tactic: `pending → approval_pending → live`
-
-**Progress formula**: `live / total` (approval_pending is NOT counted as done)
-
----
-
-### `campaign_tracker_history`
-
-Immutable append-only event log. Written exclusively by the `log_tracker_status_change` Postgres trigger.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `campaign_id` | uuid FK → campaigns | |
-| `tracker_item_id` | uuid FK → campaign_tracker_items | |
-| `nameplate_id` | uuid FK → nameplates | Denormalized for fast queries |
-| `language_id` | uuid FK → languages | Denormalized for fast queries |
-| `old_status` | text | Status before the change |
-| `new_status` | text | Status after the change |
-| `changed_by` | uuid nullable | auth.users.id of the actor |
-| `created_at` | timestamptz | Exact time of the change |
-
-**Update shape**: `Record<string, never>` — this table is **never updated**, only inserted by trigger.
-
-**Source of truth for**: Timeline reports, Daily Go-Live Trend chart.
-
----
-
-## Postgres Triggers
-
-### `set_updated_at`
-Fires `BEFORE UPDATE` on `campaign_tracker_items`. Sets `updated_at = NOW()`.
-
-### `log_tracker_status_change`
-Fires `AFTER UPDATE OF status` on `campaign_tracker_items`.
-Writes one row to `campaign_tracker_history` when `NEW.status <> OLD.status`.
-This trigger is the **only** writer to the history table.
-
----
-
-## Relationships Diagram
-
-```
-auth.users ──────────────────────┐
-                                 ▼
-                            profiles (role)
-                                 
-tactics ◄──────────────────────────────────────────────────────┐
-                                                               │
-campaign_types                                                 │
-    └── campaign_type_regions                                  │
-          ├── campaign_type_region_languages ──► languages      │
-          └── campaign_type_region_tactic_nameplates ──► nameplates
-                     │ tactic_id ──────────────────────────────┘
-
-campaigns (campaign_type: text)
-    └── campaign_structures (campaign_id, tactic_id, region_name, variant)
-          ├── campaign_structure_languages ──► languages
-          ├── campaign_structure_nameplates ──► nameplates
-          └── campaign_tracker_items (campaign_structure_id, nameplate_id, language_id)
-                     │
-                     ▼ (trigger)
-               campaign_tracker_history
-```
+**Live project:** `puvkcziwfrulxzugtoys` ("Worktracker")
 
 ---
 
 ## Schema Evolution Rules
 
-1. **Always additive** — use `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
-2. **Always idempotent** — use `CREATE INDEX IF NOT EXISTS`, `DROP CONSTRAINT IF EXISTS`
-3. **Never destructive** — no DROP TABLE, no DROP COLUMN
-4. **Always provide DEFAULT** — for new NOT NULL columns, to preserve existing rows
-5. **Append only** — add new SQL blocks at the bottom of `supabase/schema.sql`
-6. **Manual apply** — paste into Supabase SQL editor, never auto-migrate
+1. Append new SQL blocks at the bottom of `schema.sql`
+2. Use `IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` for idempotency
+3. Provide `DEFAULT` for new NOT NULL columns
+4. Never drop tables or columns in production
+5. Document drift reconciliations in the LIVE DB DRIFT LOG at the top of `schema.sql`
+
+---
+
+## Table Reference
+
+### Auth
+
+#### `profiles`
+
+**Purpose:** Links 1:1 to Supabase `auth.users`. Role-based access control.
+
+| Column | Type | Business meaning |
+|---|---|---|
+| `id` | uuid PK, FK → auth.users | Same as auth user ID |
+| `full_name` | text | Display name in sidebar |
+| `role` | enum `user_role` | `admin` or `team` |
+| `created_at` | timestamptz | Account creation |
+
+**Used by:** `lib/auth.ts` on every request. Created manually when provisioning users.
+
+**RLS:** Users can read/update own profile. No public insert (prevents self-assigning admin).
+
+---
+
+### Global Libraries
+
+These are shared across all campaign types. Soft-deleted via `active = false`.
+
+#### `tactics`
+
+| Column | Notes |
+|---|---|
+| `name` | Display, Demand Gen, YouTube, Social, 3P Tags |
+| `active` | Soft delete |
+
+**Business meaning:** Global tactic library. Display order controlled by `TACTIC_DISPLAY_ORDER` in code, not DB sort.
+
+**Used by:** Campaign Builder, Tracker, Dashboard, Timeline, Pacing (tactic FK on pacing rows).
+
+#### `regions`
+
+| Column | Notes |
+|---|---|
+| `name` | CEN, PAC, PRA, etc. |
+
+**Business meaning:** Reference library only. `campaign_structures.region_name` is plain text — no FK.
+
+#### `languages`
+
+| Column | Notes |
+|---|---|
+| `code` | ENG, FRE, CHS, CHT, HIN, PUN, FIL, SPN, ARB, etc. |
+
+**Used by:** Structure generation (one tracker item per language), Timeline language ordering.
+
+#### `nameplates`
+
+| Column | Notes |
+|---|---|
+| `name` | Vehicle model name (Tacoma, Corolla, RAV4, …) |
+| `category` | Optional tactic category filter |
+| `audience` | Optional audience segment (e.g. FamilyBuilders) |
+
+**Used by:** Builder nameplate selection, Tracker cards, Timeline nameplate grouping.
+
+---
+
+### Campaigns
+
+#### `campaigns`
+
+**Purpose:** A campaign instance belonging to a campaign type.
+
+| Column | Business meaning |
+|---|---|
+| `name` | Unique display name (e.g. "ITTT July 2026") |
+| `campaign_type` | Text name matched to `campaign_types.name` — NOT a FK |
+| `start_date`, `end_date` | Campaign flight dates |
+| `status` | `active`, `locked`, or `archived` |
+| `copied_from_campaign_id` | Self-FK for future copy feature (not implemented) |
+
+**Used by:** All modules. Only `active` campaigns can be generated.
+
+**Created from:** Campaign Builder "Create Campaign" modal.
+
+---
+
+### Campaign Type Templates
+
+#### `campaign_types`
+
+**Purpose:** Admin-defined campaign type definitions (P&S, ITTT, Newcomer).
+
+| Column | Notes |
+|---|---|
+| `name` | Unique type name |
+| `active` | Soft delete |
+
+#### `campaign_type_regions`
+
+**Purpose:** Region/sub-region hierarchy for a campaign type.
+
+| Column | Business meaning |
+|---|---|
+| `region_name` | Leaf region (OTDA, VTDA, ATL, …) |
+| `parent_region_name` | Group label (CEN, PAC, PRA) or null for standalone |
+| `sort_order` | Display order in Builder sidebar |
+
+**Unique:** `(campaign_type_id, region_name)`
+
+**Example ITTT hierarchy:**
+- CEN → OTDA, SWOTDA, NOTDA
+- PAC → VTDA, BCITDA
+- PRA → AB, MB, SK
+- Standalone → ATL, QUB
+
+#### `campaign_type_region_languages`
+
+**Purpose:** Default languages per region in the template.
+
+**Replaced on save:** All rows for a region deleted, then re-inserted.
+
+#### `campaign_type_region_tactic_nameplates`
+
+**Purpose:** Default nameplates per (region, tactic, variant).
+
+| Column | Notes |
+|---|---|
+| `variant` | `Regular` (default), or Social variants: Animated, Video, Carousel |
+
+**Unique:** `(campaign_type_region_id, tactic_id, variant, nameplate_id)`
+
+**Replaced on save:** Scoped delete per (region, tactic, variant), then re-insert.
+
+---
+
+### Generated Structures
+
+#### `campaign_structures`
+
+**Purpose:** One row per unique `(campaign, tactic, region, variant)`. Created by `generateCampaignStructures()`.
+
+| Column | Business meaning |
+|---|---|
+| `campaign_id` | FK → campaigns |
+| `tactic_id` | FK → tactics |
+| `region_name` | Plain text region (no FK) |
+| `variant` | Creative sub-type (Regular for non-Social) |
+
+**Unique index:** `uq_campaign_structure_variant` on `(campaign_id, tactic_id, region_name, variant)`
+
+**Dependencies:** Requires active campaign. Pruned when removed from builder config.
+
+#### `campaign_structure_languages`
+
+Languages active for a structure. Synced additively per generation.
+
+#### `campaign_structure_nameplates`
+
+Nameplates active for a structure. Order preserved for Timeline nameplate sorting.
+
+---
+
+### Runtime Tracker
+
+#### `campaign_tracker_items`
+
+**Purpose:** One execution-state row per `(campaign_structure, nameplate, language)`.
+
+| Column | Business meaning |
+|---|---|
+| `campaign_id` | Denormalized for convenience queries |
+| `campaign_structure_id` | FK → campaign_structures |
+| `nameplate_id`, `language_id` | FK → libraries |
+| `status` | `pending`, `approval_pending`, or `live` |
+| `go_live_date` | Optional explicit go-live date |
+| `updated_at` | Auto-set by `set_updated_at` trigger |
+
+**Unique:** `(campaign_structure_id, nameplate_id, language_id)`
+
+**Progress formula:** `live / total` — approval_pending is NOT done.
+
+#### `campaign_tracker_history`
+
+**Purpose:** Immutable append-only event log. **Only written by Postgres trigger.**
+
+| Column | Business meaning |
+|---|---|
+| `tracker_item_id` | Which item changed |
+| `old_status`, `new_status` | Transition |
+| `changed_by` | auth.users.id of actor |
+| `created_at` | Exact timestamp |
+
+**Used by:** Timeline (primary source), Dashboard Daily Go-Live Trend.
+
+**Trigger:** `log_tracker_status_change` fires `AFTER UPDATE OF status` on `campaign_tracker_items`.
+
+---
+
+### Pacing Module
+
+#### `pacing_views`
+
+**Purpose:** Landing page tabs for pacing (ITTT July, future Newcomer).
+
+| Column | Notes |
+|---|---|
+| `slug` | URL slug (e.g. `ittt-july`) |
+| `label` | Display name |
+| `campaign_type` | Associated campaign type (e.g. `ITTT`) |
+
+**Seeded:** `ittt-july` / "ITTT July" / `ITTT`
+
+#### `pacing_campaign_rows`
+
+**Purpose:** One row per Google Sheet campaign row (raw + computed).
+
+| Column | Business meaning |
+|---|---|
+| `external_row_key` | Unique: `{spreadsheetId}:{sheetName}:{rowNumber}` |
+| `campaign_name_raw` | Original sheet campaign name |
+| `campaign_type` | From pacing view metadata |
+| `region_code` | Parsed reporting token (OTDA, VTDA, …) |
+| `budget`, `amount_spent` | Financial data from sheet |
+| `flight_start`, `flight_end` | Flight dates (end derived if not in sheet) |
+| `pacing_pct`, `pacing_status` | Computed by Work Tracker engine |
+| `is_active` | false when row removed from sheet |
+| `is_live` | false for pre-launch YouTube (no Went Live On) |
+| `raw_payload` | Full row JSON for audit |
+
+**Indexes:** `(pacing_view_id, tactic_id)` and `(pacing_view_id, tactic_id, region_code)` where `is_active = true`.
+
+#### `pacing_region_rollups`
+
+**Purpose:** Precomputed per (view, tactic, region) aggregates.
+
+| Column | Business meaning |
+|---|---|
+| `total_budget`, `total_spent`, `total_expected` | Summed from eligible campaigns |
+| `pacing_pct` | `total_spent / total_expected × 100` |
+| `under_count`, `on_count`, `over_count` | Campaign-level status counts |
+| `sort_order` | Region display order |
+
+**Unique:** `(pacing_view_id, tactic_id, region_code)`
+
+**Recomputed:** Full delete + insert on each sync.
+
+#### `pacing_sync_runs`
+
+**Purpose:** Audit log for sync operations.
+
+| Column | Notes |
+|---|---|
+| `status` | `running`, `success`, `error` |
+| `rows_upserted`, `rows_deactivated` | Counts |
+| `warnings` | JSON array of non-fatal issues |
+| `error_message` | Fatal error text |
+
+---
+
+## Relationships Diagram
+
+```mermaid
+erDiagram
+    profiles ||--|| auth_users : "id"
+    campaigns ||--o{ campaign_structures : "campaign_id"
+    campaign_structures ||--o{ campaign_tracker_items : "campaign_structure_id"
+    campaign_tracker_items ||--o{ campaign_tracker_history : "tracker_item_id"
+    campaign_types ||--o{ campaign_type_regions : "campaign_type_id"
+    campaign_type_regions ||--o{ campaign_type_region_languages : "region_id"
+    campaign_type_regions ||--o{ campaign_type_region_tactic_nameplates : "region_id"
+    tactics ||--o{ campaign_structures : "tactic_id"
+    nameplates ||--o{ campaign_tracker_items : "nameplate_id"
+    languages ||--o{ campaign_tracker_items : "language_id"
+    pacing_views ||--o{ pacing_campaign_rows : "pacing_view_id"
+    pacing_views ||--o{ pacing_region_rollups : "pacing_view_id"
+    tactics ||--o{ pacing_campaign_rows : "tactic_id"
+```
+
+---
+
+## Postgres Triggers
+
+| Trigger | Table | Behavior |
+|---|---|---|
+| `set_updated_at` | `campaign_tracker_items` | Sets `updated_at = NOW()` on update |
+| `log_tracker_status_change` | `campaign_tracker_items` | Inserts history row when `status` changes |
+
+---
+
+## RLS Summary
+
+| Tables | Policy |
+|---|---|
+| `profiles` | Own profile read/update |
+| Part 2 libraries + campaigns | Authenticated read; campaigns allow insert |
+| Campaign type templates | Authenticated read |
+| Tracker tables | Authenticated read + write (app-layer auth enforced) |
+| Pacing tables | Authenticated read; admin manage |
+
+Full RLS hardening beyond pacing admin policies is planned but not complete. Application-layer `requireAdmin()` is the primary enforcement today.
+
+---
+
+## What Creates What
+
+| Action | Tables written |
+|---|---|
+| Create campaign | `campaigns` |
+| Save template | `campaign_type_regions`, `campaign_type_region_languages`, `campaign_type_region_tactic_nameplates` |
+| Generate structure | `campaign_structures`, `campaign_structure_languages`, `campaign_structure_nameplates`, `campaign_tracker_items` |
+| Tracker status change | `campaign_tracker_items` (+ trigger → `campaign_tracker_history`) |
+| Pacing sync | `pacing_campaign_rows`, `pacing_region_rollups`, `pacing_sync_runs` |

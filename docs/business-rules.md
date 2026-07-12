@@ -1,0 +1,342 @@
+# Business Rules
+
+This document captures every implemented business rule in Work Tracker. These encode real requirements from Toyota Canada's marketing operations team. **Do not change without explicit approval.**
+
+---
+
+## Authentication & Authorization
+
+| Rule | Implementation |
+|---|---|
+| All routes except `/login` and `/auth/*` require authentication | `proxy.ts` redirects unauthenticated users |
+| Two roles: `admin` and `team` | `profiles.role` enum |
+| Admin can: build structures, generate, edit templates, sync pacing, delete campaigns | `requireAdmin()` in server actions |
+| Team can: update tracker item statuses | `requireUser()` for tracker saves |
+| Server always re-verifies role | `lib/auth.ts` — UI gating is not security |
+
+---
+
+## Campaign Types & Regions
+
+### Region hierarchy (Campaign Builder / Tracker / Timeline)
+
+Regions are defined per campaign type in `campaign_type_regions`:
+
+| Parent | Leaf regions | Rule |
+|---|---|---|
+| **CEN** | OTDA, SWOTDA, NOTDA | Timeline: `separate` — each shown as "CEN (OTDA)" |
+| **PAC** | VTDA, BCITDA | Timeline: `combined` — shown as "PAC (VTDA & BCITDA)" |
+| **PRA** | AB, MB, SK | Timeline: `combined` — shown as "PRA (AB & MB & SK)" |
+| **Standalone** | ATL, QUB | Timeline: `standalone` — shown as "ATL" |
+
+Timeline region rules are hardcoded in `TIMELINE_REGION_RULES` in `lib/timeline.ts`:
+
+```typescript
+PRA: "combined"
+PAC: "combined"
+CEN: "separate"
+```
+
+### Region storage
+
+- Regions in structures are **plain text** (`campaign_structures.region_name`) — no FK to `regions` table
+- Parent grouping comes from `campaign_type_regions.parent_region_name`
+- Pacing uses a **separate** reporting region list — see Pacing section below
+
+### ITTT region defaults (in-code fallback)
+
+When DB has no template rows, `lib/campaign-templates.ts` provides ITTT defaults with language codes per region (CHS, CHT, FIL, HIN, PUN, ARB, SPN, FRE).
+
+---
+
+## Campaign Builder & Structure Generation
+
+### Template resolution
+
+1. Look up `campaign_types` by name
+2. If region rows exist in DB → use DB template (`source: "db"`)
+3. Else fall back to `CAMPAIGN_TEMPLATES` in code (`source: "fallback"`)
+4. New campaign types must be configured in DB — do not add new in-code templates
+
+### Tactic enablement
+
+A tactic is **enabled** if ≥1 nameplate is assigned in any region+variant combination. Disabled tactics:
+- Show dashed border + "off" badge in Builder
+- Are excluded from `generateCampaignStructures()` automatically
+- No manual enable/disable toggle exists
+
+### Variant rules (Social only)
+
+| Tactic | Variants |
+|---|---|
+| Display, Demand Gen, YouTube, 3P Tags | `Regular` only |
+| Social | `Regular`, `Animated`, `Video`, `Carousel` |
+
+Composite map key: `variantKey(tacticId, variant)` = `"tacticId::variant"`
+
+### Generation behavior
+
+`generateCampaignStructures(campaignId, nodes)`:
+
+1. Only **active** campaigns can be generated
+2. Nodes with zero nameplates are skipped
+3. Upserts `campaign_structures` on unique `(campaign_id, tactic_id, region_name, variant)`
+4. Syncs languages, nameplates, and tracker items per structure via `syncCampaignStructureChildren()`
+5. **Prunes** structures not in the desired set via `pruneCampaignStructuresNotInDesiredSet()` — obsolete structures and their tracker items are deleted
+
+Tracker items are created as one row per `(nameplate × language)` per structure, all starting at `status = 'pending'`.
+
+---
+
+## Work Tracker Status Model
+
+### Status values
+
+| Status | Meaning | Counted as done? |
+|---|---|---|
+| `pending` | Not started | No |
+| `approval_pending` | Submitted for client review (Social only) | No |
+| `live` | In-market / complete | Yes |
+
+### Progress formula
+
+```
+progress = live / total
+```
+
+`approval_pending` is **never** counted as done. This applies to Tracker progress bars, Dashboard completion metrics, and Timeline coverage.
+
+### Status transitions
+
+| Tactic | Flow |
+|---|---|
+| Social | `pending → approval_pending → live` |
+| All others | `pending → live` |
+
+The Approval Pending column is only rendered when the selected tactic is Social.
+
+### History recording
+
+- Every status change fires `log_tracker_status_change` Postgres trigger
+- Application code **never** writes to `campaign_tracker_history`
+- History is immutable — no updates or deletes
+
+### Tracker navigation
+
+`/tracker` resolves to the latest campaign that has tracker items (not just the newest empty campaign).
+
+---
+
+## Campaign Timeline
+
+### Read-only guarantee
+
+`generateTimeline()` reads data only. It never mutates any table. The in-UI editor modifies an in-memory report.
+
+### Event source
+
+Timeline reads `campaign_tracker_history` where `new_status = 'live'`, filtered by campaign scope and optional date range.
+
+### Timezone
+
+All dates use **Eastern Canada** (`America/Toronto`) via `CAMPAIGN_TZ` constant.
+
+### Grouping hierarchy
+
+```
+Tactic → Region heading → Nameplate rows → Language codes
+```
+
+One report section per tactic. Title format:
+
+```
+[TDA] Toyota - {Campaign Label} - {Tactic Label} - Regular MC Assets In-market Status:
+```
+
+Tactic label mapping: Display → "Offer Display Banners", Demand Gen → "DemandGen", YouTube → "Digital Videos".
+
+### Region heading rules
+
+| Rule | Heading format | Example |
+|---|---|---|
+| `combined` | `{parent} ({leaf1} & {leaf2})` | PAC (VTDA & BCITDA) |
+| `separate` | `{parent} ({leaf})` | CEN (OTDA) |
+| `standalone` | `{leaf}` | ATL |
+
+Sub-regions with identical row signatures under a combined parent share one heading block.
+
+### Date labels
+
+| Condition | Label |
+|---|---|
+| All items in heading scope are live, same date | `Fully Live by Jun 15 (Wed)` |
+| Partially live or multiple dates | `Jun 15 (Wed) onwards` |
+
+Date format: `Mon DD (Weekday)` — e.g. `Jun 12 (Fri)`.
+
+### Language formatting
+
+- Canonical order: CHS, CHT, FIL, HIN, PUN, SPN, ARB, FRS (defined in `TIMELINE_LANGUAGE_ORDER`)
+- Comma-separated, never Oxford-comma with "&" for languages
+- When all configured languages for a nameplate go live on the same date → `All Lang`
+
+### Nameplate formatting
+
+- Audience suffix stripped: `Tacoma [FamilyBuilders]` → `Tacoma`
+- Oxford-style join for combined nameplates: `A & B` or `A, B & C`
+- Ordered by Campaign Builder nameplate sequence per structure
+
+### Coverage logic
+
+For each (tactic, region leaf):
+- `total` = all tracker items in that scope
+- `reached` = items with `status = live`
+- `fullyReached` = `reached >= total` (drives "Fully Live by" vs "onwards")
+
+### Campaign year in title
+
+If campaign name lacks a 4-digit year, the engine appends the year from campaign dates or earliest live event.
+
+---
+
+## Dashboard
+
+### Scope
+
+- Default scope: all active campaigns (`OVERALL = "__ALL__"`)
+- Filter by campaign type name
+
+### Status normalization
+
+| DB status | Dashboard status |
+|---|---|
+| `live` | `live` (completed) |
+| `approval_pending` | `approval` (pending creative work) |
+| `pending` | `pending` (pending creative work) |
+
+### Completion metrics
+
+Donut charts and completion % use `live / total` only.
+
+### Pending Creative Requirements
+
+Includes all non-live items (both `pending` and `approval_pending`).
+
+### Daily Go-Live Trend
+
+Counts history events where `new_status = 'live'`, grouped by Eastern Canada day.
+
+---
+
+## Campaign Pacing
+
+### Scope (Phase 1)
+
+- Single view: **ITTT July** (`pacing_views.slug = 'ittt-july'`)
+- Campaign type: `ITTT`
+- Four tactic worksheets: Display, Demand Gen, Social, YouTube
+
+### Import filtering (ITTT July)
+
+Rows must match worksheet-specific name patterns:
+
+| Worksheet | Required pattern in campaign name |
+|---|---|
+| Display | `JanDec_Base_Display` |
+| Demand Gen | `Jul_Base_DemandGen` |
+| Social | `Jul_Base_Social` |
+| YouTube | `Jul_Base_YouTube` |
+
+Flight tokens (JanDec, Jul) describe timing — they do **not** determine campaign type. The pacing view determines type.
+
+### Region parsing (pacing)
+
+Region code is parsed from campaign name by longest-match against reporting tokens:
+
+`OTDA, SWOTDA, NOTDA, PRA, VTDA, BCITDA, ATL`
+
+This is **not** the Campaign Builder parent/child hierarchy.
+
+### Reporting regions per tactic
+
+| Tactic | Regions |
+|---|---|
+| Display, Demand Gen, Social | OTDA, SWOTDA, NOTDA, PRA, VTDA, BCITDA, ATL |
+| YouTube | OTDA, SWOTDA, NOTDA, PRA, VTDA, ATL (no BCITDA) |
+
+### YouTube "Not Live" rule
+
+If tactic is YouTube and `Went Live On` is empty:
+- `is_live = false`
+- `pacing_status = not_live`
+- Excluded from KPIs, rollups, and pacing math
+
+### Pacing calculation
+
+```
+expectedSpendToDate = budget × (elapsedDays / totalFlightDays)
+pacingPct = (amountSpent / expectedSpendToDate) × 100
+```
+
+- Flight end derived: `Went Live On + Total Flight (Days) − 1 day`
+- "As of" date: Eastern Canada today (`easternTodayKey()`)
+- Elapsed days capped at flight end; zero if before flight start
+
+### Pacing thresholds
+
+| Range | Status | Bar color |
+|---|---|---|
+| < 90% | Under Pace | `#FCA5A5` (light red) |
+| 90% – 100% | On Pace | `#86EFAC` (light green) |
+| > 100% | Over Pace | `#93C5FD` (light blue) |
+| Not live | Not Live | `#D1D5DB` (grey) |
+
+Constants: `PACING_UNDER_MAX = 90`, `PACING_ON_MAX = 100` in `lib/pacing/status.ts`.
+
+### Weighted rollups
+
+Region and overall pacing **never** average campaign percentages:
+
+```
+regionPacingPct = SUM(spent) / SUM(expected) × 100
+```
+
+### Sheet columns
+
+**Imported:** Campaign Name, Went Live On, Total Flight (Days), Budget, Amount Spent
+
+**Never imported** (human reference only): Days Completed, Daily Cap, Current Per Day, Pacing (%), Remaining Budget, Total Spend (%), Days Remaining
+
+Work Tracker computes pacing from raw budget/spend/dates — not sheet formulas.
+
+### Sync behavior
+
+1. Upsert active rows by `external_row_key`
+2. Deactivate rows no longer in sheet (`is_active = false`)
+3. Recompute all `pacing_region_rollups` (full replace)
+4. Log run in `pacing_sync_runs`
+
+Live sync requires `PACING_LIVE_SYNC_ENABLED=true` after validation passes.
+
+---
+
+## Global Constants
+
+| Constant | Location | Value |
+|---|---|---|
+| Tactic display order | `lib/campaign-templates.ts` | Display, Demand Gen, YouTube, Social, 3P Tags |
+| Pacing tactic order | `lib/pacing/constants.ts` | Display, Demand Gen, Social, YouTube |
+| Eastern timezone | `lib/timeline.ts` | `America/Toronto` |
+| Social variants | `lib/variants.ts` | Regular, Animated, Video, Carousel |
+| Default variant | `lib/variants.ts` | `Regular` |
+
+---
+
+## Invariants (Must Never Change Without Approval)
+
+1. Progress = `live / total`
+2. Tracker history is trigger-only, immutable
+3. Timeline is read-only against DB
+4. Pacing uses weighted spend/expected — never average percentages
+5. Server actions always re-verify auth
+6. Schema changes are additive and manually applied

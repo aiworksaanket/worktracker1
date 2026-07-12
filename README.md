@@ -1,36 +1,83 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Work Tracker
 
-## Getting Started
+Internal campaign operations platform for Toyota Canada's digital advertising team.
 
-First, run the development server:
+**Replaces spreadsheets** for tracking ad execution, generating client status reports, monitoring KPIs, and syncing budget pacing from Google Sheets.
+
+---
+
+## Quick Start
 
 ```bash
+npm install
+cp .env.example .env.local
+# Fill in Supabase credentials (required)
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# → http://localhost:3000 (redirects to /dashboard)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## For AI Engineers (Devin AI Handoff)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+**Start here:**
 
-## Learn More
+1. [AI_HANDOFF.md](./AI_HANDOFF.md) — onboarding guide
+2. [docs/START_HERE.md](./docs/START_HERE.md) — documentation map
+3. [PROJECT_CONTEXT.md](./PROJECT_CONTEXT.md) — current save state
+4. [PROJECT_RULES.md](./PROJECT_RULES.md) — engineering rules (mandatory)
+5. [docs/brain.md](./docs/brain.md) — project brain
 
-To learn more about Next.js, take a look at the following resources:
+**Handoff report:** [docs/ai/engineering-handoff-report.md](./docs/ai/engineering-handoff-report.md)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## For Developers
 
-## Deploy on Vercel
+| Doc | Purpose |
+|---|---|
+| [docs/START_HERE.md](./docs/START_HERE.md) | Getting started |
+| [docs/architecture.md](./docs/architecture.md) | System design |
+| [docs/business-rules.md](./docs/business-rules.md) | Business rules (do not break) |
+| [docs/deployment.md](./docs/deployment.md) | Production setup |
+| [docs/glossary.md](./docs/glossary.md) | Domain terminology |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+---
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Tech Stack
+
+Next.js 16 · React 19 · TypeScript 5 · Tailwind 4 · Supabase · Google Sheets API
+
+---
+
+## Modules
+
+| Module | Route | Status |
+|---|---|---|
+| Dashboard | `/dashboard` | ✅ |
+| Campaign Pacing | `/pacing/ittt-july` | ✅ Phase 1 |
+| Tracker | `/tracker` | ✅ |
+| Campaign Timeline | `/timeline` | ✅ |
+| Campaign Builder | `/campaign-builder` | ✅ |
+
+---
+
+## Quality Gates
+
+```bash
+npx tsc --noEmit    # ✅ Passes
+npm run build       # ✅ Passes
+npm run lint        # ⚠️ 7 known errors (non-blocking)
+```
+
+---
+
+## Environment Variables
+
+See [.env.example](./.env.example). Required: Supabase URL + anon key. Optional: Google Sheets credentials for pacing.
+
+---
+
+## License
+
+Private — internal Toyota Canada tool.

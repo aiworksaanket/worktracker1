@@ -988,3 +988,137 @@ from (
 where cti.id = sub.tracker_item_id
   and cti.status = 'live'
   and cti.go_live_date is null;
+
+-- ===========================================================================
+-- Pacing Module (Phase 1 — ITTT)
+--
+-- Google Sheets → sync → campaign rows → region rollups → Pacing UI.
+-- Run manually in Supabase SQL Editor.
+-- ===========================================================================
+
+-- 1. pacing_views — landing page tabs (ITTT July, future Newcomer, …)
+create table if not exists public.pacing_views (
+  id            uuid primary key default gen_random_uuid(),
+  slug          text not null unique,
+  label         text not null,
+  campaign_type text not null,
+  active        boolean not null default true,
+  created_at    timestamptz not null default now()
+);
+
+alter table public.pacing_views enable row level security;
+
+drop policy if exists "Authenticated can read pacing_views" on public.pacing_views;
+create policy "Authenticated can read pacing_views"
+  on public.pacing_views for select to authenticated using (true);
+
+drop policy if exists "Admins can manage pacing_views" on public.pacing_views;
+create policy "Admins can manage pacing_views"
+  on public.pacing_views for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+
+-- 2. pacing_campaign_rows — one row per Google Sheet campaign row (raw + parsed)
+create table if not exists public.pacing_campaign_rows (
+  id                 uuid primary key default gen_random_uuid(),
+  pacing_view_id     uuid not null references public.pacing_views (id) on delete cascade,
+  tactic_id          uuid not null references public.tactics (id),
+  external_row_key   text not null unique,
+  campaign_name_raw  text not null,
+  campaign_type      text not null,
+  region_code        text not null,
+  budget             numeric(14, 2) not null default 0,
+  amount_spent       numeric(14, 2) not null default 0,
+  flight_start       date,
+  flight_end         date,
+  pacing_pct         numeric(8, 2),
+  pacing_status      text not null default 'on',
+  is_active          boolean not null default true,
+  is_live            boolean not null default true,
+  last_synced_at     timestamptz not null default now(),
+  raw_payload        jsonb,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+
+create index if not exists idx_pacing_campaign_rows_view_tactic
+  on public.pacing_campaign_rows (pacing_view_id, tactic_id)
+  where is_active = true;
+
+create index if not exists idx_pacing_campaign_rows_view_region
+  on public.pacing_campaign_rows (pacing_view_id, tactic_id, region_code)
+  where is_active = true;
+
+alter table public.pacing_campaign_rows enable row level security;
+
+drop policy if exists "Authenticated can read pacing_campaign_rows" on public.pacing_campaign_rows;
+create policy "Authenticated can read pacing_campaign_rows"
+  on public.pacing_campaign_rows for select to authenticated using (true);
+
+drop policy if exists "Admins can manage pacing_campaign_rows" on public.pacing_campaign_rows;
+create policy "Admins can manage pacing_campaign_rows"
+  on public.pacing_campaign_rows for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+
+-- 3. pacing_region_rollups — precomputed per (view, tactic, region)
+create table if not exists public.pacing_region_rollups (
+  id              uuid primary key default gen_random_uuid(),
+  pacing_view_id  uuid not null references public.pacing_views (id) on delete cascade,
+  tactic_id       uuid not null references public.tactics (id),
+  region_code     text not null,
+  sort_order      int not null default 0,
+  campaign_count  int not null default 0,
+  total_budget    numeric(14, 2) not null default 0,
+  total_spent     numeric(14, 2) not null default 0,
+  total_expected  numeric(14, 2) not null default 0,
+  pacing_pct      numeric(8, 2),
+  under_count     int not null default 0,
+  on_count        int not null default 0,
+  over_count      int not null default 0,
+  computed_at     timestamptz not null default now(),
+  unique (pacing_view_id, tactic_id, region_code)
+);
+
+alter table public.pacing_region_rollups enable row level security;
+
+drop policy if exists "Authenticated can read pacing_region_rollups" on public.pacing_region_rollups;
+create policy "Authenticated can read pacing_region_rollups"
+  on public.pacing_region_rollups for select to authenticated using (true);
+
+drop policy if exists "Admins can manage pacing_region_rollups" on public.pacing_region_rollups;
+create policy "Admins can manage pacing_region_rollups"
+  on public.pacing_region_rollups for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+
+-- 4. pacing_sync_runs — audit log
+create table if not exists public.pacing_sync_runs (
+  id                uuid primary key default gen_random_uuid(),
+  pacing_view_id    uuid references public.pacing_views (id) on delete set null,
+  status            text not null default 'running',
+  rows_upserted     int not null default 0,
+  rows_deactivated  int not null default 0,
+  warnings          jsonb,
+  error_message     text,
+  started_at        timestamptz not null default now(),
+  finished_at       timestamptz
+);
+
+alter table public.pacing_sync_runs enable row level security;
+
+drop policy if exists "Authenticated can read pacing_sync_runs" on public.pacing_sync_runs;
+create policy "Authenticated can read pacing_sync_runs"
+  on public.pacing_sync_runs for select to authenticated using (true);
+
+drop policy if exists "Admins can manage pacing_sync_runs" on public.pacing_sync_runs;
+create policy "Admins can manage pacing_sync_runs"
+  on public.pacing_sync_runs for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+
+-- Seed: ITTT July view
+insert into public.pacing_views (slug, label, campaign_type)
+values ('ittt-july', 'ITTT July', 'ITTT')
+on conflict (slug) do nothing;
+
