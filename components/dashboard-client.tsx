@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 import { filterButtonVariants } from "@/components/ui/button";
+import type { PacingDashboardCardData } from "@/lib/pacing/dashboard-summary";
 import {
   OVERALL,
   filterItems,
@@ -34,14 +36,13 @@ type Props = {
   trendCounts: TrendCount[];
   tacticOrder: string[];
   regionOrder: string[];
+  pacingSummaries: PacingDashboardCardData[];
 };
 
 // Donut / legend — red = completed (Live), grey = pending workload.
 const COLOR_LIVE = "var(--primary)";
 const COLOR_PENDING = "var(--muted-foreground)";
 const COLOR_APPROVAL = "var(--border)";
-
-const CAMPAIGN_PACING_CARD_COUNT = 3;
 
 // ─── Main export ──────────────────────────────────────────────────────────────
 
@@ -53,6 +54,7 @@ export function DashboardClient({
   trendCounts: _trendCounts,
   tacticOrder,
   regionOrder,
+  pacingSummaries,
 }: Props) {
   const [scope, setScope] = useState<string>(OVERALL);
 
@@ -149,8 +151,8 @@ export function DashboardClient({
               </div>
 
               <div className={DASHBOARD_ROW}>
-                {Array.from({ length: CAMPAIGN_PACING_CARD_COUNT }, (_, i) => (
-                  <CampaignPacingCard key={i} />
+                {pacingSummaries.map((summary) => (
+                  <CampaignPacingCard key={summary.viewSlug} summary={summary} />
                 ))}
               </div>
             </div>
@@ -385,14 +387,143 @@ function CompletionCard({
   );
 }
 
-function CampaignPacingCard() {
+function fmtCardCurrency(value: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  }).format(value);
+}
+
+function fmtLastUpdated(iso: string | null): string {
+  if (!iso) return "Not synced yet";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Not synced yet";
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "America/Toronto",
+  });
+  return fmt.format(d);
+}
+
+/** Campaign Spend progress bar — Work Tracker red fill, light grey track only. */
+function CampaignSpendBar({ pct }: { pct: number | null }) {
+  const fill = pct !== null ? Math.min(Math.max(pct, 0), 100) : 0;
+  return (
+    <div className="mt-2">
+      <div
+        className="h-2.5 w-full overflow-hidden rounded-full bg-muted"
+        role="progressbar"
+        aria-valuenow={pct ?? 0}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <div
+          className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out"
+          style={{ width: `${fill}%` }}
+        />
+      </div>
+      <div className="mt-1 flex justify-end text-[10px] font-medium text-muted-foreground">
+        <span>100%</span>
+      </div>
+    </div>
+  );
+}
+
+function CampaignPacingCard({ summary }: { summary: PacingDashboardCardData }) {
+  const total =
+    summary.underCount + summary.onCount + summary.overCount;
+  const pacingBucketPct = (count: number) => (total > 0 ? (count / total) * 100 : 0);
+
   return (
     <section className={cn(DASHBOARD_CELL_PACING, DASHBOARD_CARD)}>
       <SectionLabel>Campaign Pacing</SectionLabel>
-      <div className="flex min-h-0 flex-1 items-center justify-center">
-        <span className="rounded-md border border-dashed border-border bg-muted/40 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-          Under Progress
+
+      <div className="mt-2 flex items-baseline justify-between gap-2">
+        <h3 className="text-sm font-bold text-foreground">{summary.viewLabel}</h3>
+        <span className="text-lg font-bold tabular-nums leading-none text-foreground">
+          {summary.campaignSpendPct !== null
+            ? `${fmtPct1(summary.campaignSpendPct)}%`
+            : "—"}
         </span>
+      </div>
+      <p className="text-[11px] font-medium text-muted-foreground">Campaign Spend</p>
+
+      <CampaignSpendBar pct={summary.campaignSpendPct} />
+
+      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+        <div>
+          <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
+            Budget
+          </p>
+          <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
+            {fmtCardCurrency(summary.totalBudget)}
+          </p>
+        </div>
+        <div>
+          <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
+            Amount Spent
+          </p>
+          <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
+            {fmtCardCurrency(summary.amountSpent)}
+          </p>
+        </div>
+        <div>
+          <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
+            Campaigns
+          </p>
+          <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
+            {summary.campaignCount}
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+        <div>
+          <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
+            Under Pace
+          </p>
+          <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
+            {summary.underCount}{" "}
+            <span className="text-[10px] font-medium text-muted-foreground">
+              ({fmtPct1(pacingBucketPct(summary.underCount))}%)
+            </span>
+          </p>
+        </div>
+        <div>
+          <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
+            On Pace
+          </p>
+          <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
+            {summary.onCount}{" "}
+            <span className="text-[10px] font-medium text-muted-foreground">
+              ({fmtPct1(pacingBucketPct(summary.onCount))}%)
+            </span>
+          </p>
+        </div>
+        <div>
+          <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
+            Over Pace
+          </p>
+          <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
+            {summary.overCount}{" "}
+            <span className="text-[10px] font-medium text-muted-foreground">
+              ({fmtPct1(pacingBucketPct(summary.overCount))}%)
+            </span>
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-auto flex items-center justify-between border-t border-border pt-2 text-[11px] text-muted-foreground">
+        <span>As of {fmtLastUpdated(summary.lastSyncAt)}</span>
+        <Link
+          href={`/pacing/${summary.viewSlug}`}
+          className="font-semibold text-primary hover:underline"
+        >
+          View Pacing Details →
+        </Link>
       </div>
     </section>
   );

@@ -1,19 +1,7 @@
+import { ALL_REPORTING_REGION_TOKENS } from "@/lib/pacing/constants";
 import {
-  ALL_REPORTING_REGION_TOKENS,
-  ITTT_JULY_VIEW_SLUG,
-} from "@/lib/pacing/constants";
-
-/**
- * ITTT July — campaign name patterns per worksheet.
- * Flight tokens (JanDec, Jul, etc.) describe timing, not campaign type.
- * The pacing view determines campaign type; worksheets determine tactic scope.
- */
-export const ITTT_JULY_WORKSHEET_PATTERNS: Record<string, string> = {
-  Display: "JanDec_Base_Display",
-  "Demand Gen": "Jul_Base_DemandGen",
-  Social: "Jul_Base_Social",
-  YouTube: "Jul_Base_YouTube",
-};
+  detectCampaignTypeLabelFromName,
+} from "@/lib/pacing/campaign-type";
 
 export type ClassifiedImportRow = {
   regionCode: string;
@@ -30,29 +18,26 @@ export function parseRegionCode(campaignName: string): string | null {
   return null;
 }
 
-function matchesWorksheetPattern(sheetName: string, campaignName: string): boolean {
-  const pattern = ITTT_JULY_WORKSHEET_PATTERNS[sheetName];
-  if (!pattern) return false;
-  return campaignName.includes(pattern);
-}
-
 /**
  * Classify a sheet row for import into a pacing view.
- * Returns null when the row does not belong to this view/worksheet.
+ *
+ * Campaign type is detected once here from the campaign name (see
+ * lib/pacing/campaign-type.ts) and compared against the target view's
+ * registered `campaign_type`. Worksheet name only determines tactic scope —
+ * it plays no role in campaign-type detection, since a single tactic
+ * worksheet (e.g. "Display") contains rows for all three campaign types.
+ *
+ * Returns null when the row's detected campaign type does not match the
+ * target view, or when no region token can be parsed from the name.
  */
 export function classifyRowForPacingView(
-  viewSlug: string,
-  sheetName: string,
+  viewCampaignType: string,
   campaignName: string,
   flightStart: string | null,
-  tacticName: string,
-  viewCampaignType: string
+  tacticName: string
 ): ClassifiedImportRow | null {
-  if (viewSlug === ITTT_JULY_VIEW_SLUG) {
-    if (!matchesWorksheetPattern(sheetName, campaignName)) {
-      return null;
-    }
-  } else {
+  const detectedLabel = detectCampaignTypeLabelFromName(campaignName);
+  if (!detectedLabel || detectedLabel !== viewCampaignType) {
     return null;
   }
 
@@ -64,7 +49,7 @@ export function classifyRowForPacingView(
 
   return {
     regionCode,
-    campaignType: viewCampaignType,
+    campaignType: detectedLabel,
     isLive,
   };
 }

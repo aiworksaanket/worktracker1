@@ -67,7 +67,7 @@ export async function syncPacingView(
       };
     }
 
-    return await syncPacingFromGoogleSheets(supabase, view.id, view.slug);
+    return await syncPacingFromGoogleSheets(supabase, view.id);
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to sync pacing data.";

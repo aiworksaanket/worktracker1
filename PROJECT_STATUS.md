@@ -72,6 +72,13 @@
 - [x] Mermaid architecture diagrams
 - [x] Security and repository health reports
 
+### Stabilization Sprint 1 (V2.2)
+- [x] RLS hardening: admin-only write policies on all core tables
+- [x] Removed unnecessary `campaign_tracker_history` INSERT policy (trigger-only)
+- [x] Corrected `PROJECT_PRINCIPLES.md` to reflect reconciliation generation model
+- [x] Generate/Update dialog: accurate data-loss warning + destructive button style
+- [x] Schema hardening SQL appended to `supabase/schema.sql` (idempotent)
+
 ---
 
 ## Features In Progress
@@ -91,7 +98,6 @@
 - Scheduled pacing sync (cron)
 - Campaign copy flow
 - Locked campaign enforcement
-- Full Supabase RLS
 
 ### Medium-term
 - Pacing alerts (email/Slack)
@@ -140,6 +146,7 @@ See [docs/knowledge/known-limitations.md](docs/knowledge/known-limitations.md) a
 
 | Date | Change |
 |---|---|
+| Jul 2026 | Stabilization Sprint 1: RLS hardening, docs corrections, generate dialog warning |
 | Jul 2026 | Devin AI handoff documentation package created |
 | Jul 2026 | Sidebar nav reordered: Dashboard → Pacing → Tracker → Timeline → Builder |
 | Jul 2026 | Pacing UI reverted to horizontal progress bars (light color palette) |

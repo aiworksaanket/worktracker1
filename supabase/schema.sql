@@ -463,6 +463,7 @@ create policy "Authenticated can create campaign_tracker_history"
 create or replace function public.log_tracker_status_change()
 returns trigger
 language plpgsql
+security definer
 as $$
 begin
   if old.status <> new.status then
@@ -1117,8 +1118,243 @@ create policy "Admins can manage pacing_sync_runs"
   using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
   with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
 
--- Seed: ITTT July view
+-- 5. pacing_view_rollups — one-row-per-view campaign-type summary.
+-- Computed during sync; the Dashboard reads this table only and never
+-- recalculates budget, spend, or pace-status counts itself.
+create table if not exists public.pacing_view_rollups (
+  id                  uuid primary key default gen_random_uuid(),
+  pacing_view_id      uuid not null unique references public.pacing_views (id) on delete cascade,
+  total_budget        numeric(14, 2) not null default 0,
+  amount_spent        numeric(14, 2) not null default 0,
+  campaign_spend_pct  numeric(8, 2),
+  campaign_count      int not null default 0,
+  under_count         int not null default 0,
+  on_count            int not null default 0,
+  over_count          int not null default 0,
+  last_sync_at        timestamptz,
+  computed_at         timestamptz not null default now()
+);
+
+alter table public.pacing_view_rollups enable row level security;
+
+drop policy if exists "Authenticated can read pacing_view_rollups" on public.pacing_view_rollups;
+create policy "Authenticated can read pacing_view_rollups"
+  on public.pacing_view_rollups for select to authenticated using (true);
+
+drop policy if exists "Admins can manage pacing_view_rollups" on public.pacing_view_rollups;
+create policy "Admins can manage pacing_view_rollups"
+  on public.pacing_view_rollups for all to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+
+-- Seed: pacing views — one per campaign type, all backed by the same
+-- Google Sheet. Campaign type is detected once during sync (see
+-- lib/pacing/campaign-type.ts) and matched against `campaign_type` below.
 insert into public.pacing_views (slug, label, campaign_type)
-values ('ittt-july', 'ITTT July', 'ITTT')
+values
+  ('ittt-july', 'ITTT July', 'ITTT'),
+  ('newcomer-july', 'Newcomer July', 'Newcomer'),
+  ('partservice', 'P&S', 'P&S')
 on conflict (slug) do nothing;
+
+-- ===========================================================================
+-- Stabilization Sprint 1 — RLS Hardening (additive, idempotent — run manually)
+--
+-- Upgrades permissive write policies on core tables to admin-only, applying
+-- the principle of least privilege that the newer tables (campaign_types,
+-- pacing_*) already follow correctly.
+--
+-- Key changes:
+--   • campaigns INSERT        → admin only (was: any authenticated)
+--   • languages INSERT/UPDATE → admin only
+--   • nameplates INSERT/UPDATE → admin only
+--   • campaign_structures INSERT/UPDATE → admin only
+--   • campaign_structure_languages INSERT/UPDATE → admin only
+--   • campaign_structure_nameplates INSERT/UPDATE → admin only
+--   • campaign_tracker_items INSERT → admin only
+--     (UPDATE remains authenticated — team members drag items between columns)
+--   • campaign_tracker_history INSERT policy DROPPED
+--     (the log_tracker_status_change trigger bypasses RLS and writes history
+--      automatically; no app-layer INSERT is needed or allowed)
+--
+-- All server actions that write to these tables already gate on requireAdmin(),
+-- so admin users continue to work normally. The RLS change adds a second layer
+-- of enforcement that blocks direct DB writes from non-admin sessions.
+-- ===========================================================================
+
+-- campaigns: admin-only INSERT
+drop policy if exists "Authenticated can create campaigns" on public.campaigns;
+drop policy if exists "Admins can create campaigns" on public.campaigns;
+create policy "Admins can create campaigns"
+  on public.campaigns for insert to authenticated
+  with check (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+-- languages: admin-only INSERT/UPDATE
+drop policy if exists "Authenticated can create languages" on public.languages;
+drop policy if exists "Admins can create languages" on public.languages;
+create policy "Admins can create languages"
+  on public.languages for insert to authenticated
+  with check (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+drop policy if exists "Authenticated can update languages" on public.languages;
+drop policy if exists "Admins can update languages" on public.languages;
+create policy "Admins can update languages"
+  on public.languages for update to authenticated
+  using (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+-- nameplates: admin-only INSERT/UPDATE
+drop policy if exists "Authenticated can create nameplates" on public.nameplates;
+drop policy if exists "Admins can create nameplates" on public.nameplates;
+create policy "Admins can create nameplates"
+  on public.nameplates for insert to authenticated
+  with check (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+drop policy if exists "Authenticated can update nameplates" on public.nameplates;
+drop policy if exists "Admins can update nameplates" on public.nameplates;
+create policy "Admins can update nameplates"
+  on public.nameplates for update to authenticated
+  using (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+-- campaign_structures: admin-only INSERT/UPDATE
+drop policy if exists "Authenticated can create campaign_structures" on public.campaign_structures;
+drop policy if exists "Admins can create campaign_structures" on public.campaign_structures;
+create policy "Admins can create campaign_structures"
+  on public.campaign_structures for insert to authenticated
+  with check (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+drop policy if exists "Authenticated can update campaign_structures" on public.campaign_structures;
+drop policy if exists "Admins can update campaign_structures" on public.campaign_structures;
+create policy "Admins can update campaign_structures"
+  on public.campaign_structures for update to authenticated
+  using (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+-- campaign_structure_languages: admin-only INSERT/UPDATE
+drop policy if exists "Authenticated can create campaign_structure_languages" on public.campaign_structure_languages;
+drop policy if exists "Admins can create campaign_structure_languages" on public.campaign_structure_languages;
+create policy "Admins can create campaign_structure_languages"
+  on public.campaign_structure_languages for insert to authenticated
+  with check (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+drop policy if exists "Authenticated can update campaign_structure_languages" on public.campaign_structure_languages;
+drop policy if exists "Admins can update campaign_structure_languages" on public.campaign_structure_languages;
+create policy "Admins can update campaign_structure_languages"
+  on public.campaign_structure_languages for update to authenticated
+  using (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+-- campaign_structure_nameplates: admin-only INSERT/UPDATE
+drop policy if exists "Authenticated can create campaign_structure_nameplates" on public.campaign_structure_nameplates;
+drop policy if exists "Admins can create campaign_structure_nameplates" on public.campaign_structure_nameplates;
+create policy "Admins can create campaign_structure_nameplates"
+  on public.campaign_structure_nameplates for insert to authenticated
+  with check (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+drop policy if exists "Authenticated can update campaign_structure_nameplates" on public.campaign_structure_nameplates;
+drop policy if exists "Admins can update campaign_structure_nameplates" on public.campaign_structure_nameplates;
+create policy "Admins can update campaign_structure_nameplates"
+  on public.campaign_structure_nameplates for update to authenticated
+  using (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+-- campaign_tracker_items: admin-only INSERT
+-- UPDATE remains authenticated so team members can drag items between columns.
+drop policy if exists "Authenticated can create campaign_tracker_items" on public.campaign_tracker_items;
+drop policy if exists "Admins can create campaign_tracker_items" on public.campaign_tracker_items;
+create policy "Admins can create campaign_tracker_items"
+  on public.campaign_tracker_items for insert to authenticated
+  with check (
+    exists (
+      select 1 from public.profiles
+      where profiles.id = auth.uid() and profiles.role = 'admin'
+    )
+  );
+
+-- campaign_tracker_history: DROP the INSERT policy entirely.
+-- The log_tracker_status_change trigger runs SECURITY DEFINER / bypasses RLS
+-- and inserts history rows automatically on every status change. No direct
+-- INSERT from app code is needed or permitted.
+drop policy if exists "Authenticated can create campaign_tracker_history" on public.campaign_tracker_history;
 

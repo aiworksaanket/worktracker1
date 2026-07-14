@@ -1703,8 +1703,8 @@ export function CampaignTypeBuilder({
               </DialogTitle>
               <DialogDescription>
                 {isGenerated
-                  ? "This will update campaign structures and tracker items based on the current configuration. New structures may be added; existing tracker progress is preserved where possible."
-                  : "This will create all campaign structures and tracker items based on the current configuration. You can re-generate at any time to add new structures."}
+                  ? "This will reconcile tracker items with the current configuration. Tracker items and timeline history for any removed regions, nameplates, or languages will be permanently deleted and cannot be recovered."
+                  : "This will create all campaign structures and tracker items based on the current configuration. You can update the structure at any time to add new items."}
               </DialogDescription>
             </DialogHeader>
 
@@ -1741,6 +1741,7 @@ export function CampaignTypeBuilder({
               <Button
                 onClick={handleGenerate}
                 disabled={isGenerating || configuredTacticCount === 0}
+                variant={isGenerated ? "destructive" : undefined}
                 className="font-bold"
               >
                 {isGenerating

@@ -6,8 +6,8 @@ import {
   buildViewSummary,
 } from "@/lib/pacing/calculate";
 import {
-  ITTT_JULY_VIEW_SLUG,
   PACING_TACTIC_ORDER,
+  PACING_VIEW_LABELS,
   tacticNameToSlug,
   reportingRegionsForTactic,
 } from "@/lib/pacing/constants";
@@ -80,8 +80,7 @@ export async function loadPacingOverview(
     .eq("slug", viewSlug)
     .maybeSingle();
 
-  const viewLabel =
-    view?.label ?? (viewSlug === ITTT_JULY_VIEW_SLUG ? "ITTT July" : viewSlug);
+  const viewLabel = view?.label ?? PACING_VIEW_LABELS[viewSlug] ?? viewSlug;
 
   if (viewErr || !view) {
     return buildEmptyOverview(viewSlug, viewLabel, null);

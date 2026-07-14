@@ -1,14 +1,36 @@
-/** ITTT campaign type identifier in Google Sheet campaign names. */
-export const ITTT_SHEET_IDENTIFIER = "JanDec";
+import type { PacingCampaignTypeSlug } from "@/lib/pacing/campaign-type";
 
-/** Pacing view slug for Phase 1. */
+/** Pacing view slugs — one per campaign type, all backed by the same Google Sheet. */
 export const ITTT_JULY_VIEW_SLUG = "ittt-july";
+export const NEWCOMER_JULY_VIEW_SLUG = "newcomer-july";
+export const PARTSERVICE_VIEW_SLUG = "partservice";
+
+/** All pacing view slugs, in dashboard/nav display order. */
+export const PACING_VIEW_SLUGS = [
+  ITTT_JULY_VIEW_SLUG,
+  NEWCOMER_JULY_VIEW_SLUG,
+  PARTSERVICE_VIEW_SLUG,
+] as const;
+
+/** Display label per view slug — used for breadcrumbs/fallback labels only. */
+export const PACING_VIEW_LABELS: Record<string, string> = {
+  [ITTT_JULY_VIEW_SLUG]: "ITTT July",
+  [NEWCOMER_JULY_VIEW_SLUG]: "Newcomer July",
+  [PARTSERVICE_VIEW_SLUG]: "P&S",
+};
+
+/** View slug per campaign-type detection slug — used only by the sync layer. */
+export const PACING_VIEW_SLUG_BY_CAMPAIGN_TYPE: Record<PacingCampaignTypeSlug, string> = {
+  ittt: ITTT_JULY_VIEW_SLUG,
+  newcomer: NEWCOMER_JULY_VIEW_SLUG,
+  partservice: PARTSERVICE_VIEW_SLUG,
+};
 
 /**
- * Reporting regions per tactic for ITTT pacing.
+ * Reporting regions per tactic — shared across all pacing campaign types.
  * Not Campaign Builder geography — sheet campaigns map directly to these.
  */
-export const ITTT_REPORTING_REGIONS: Record<string, readonly string[]> = {
+export const PACING_REPORTING_REGIONS: Record<string, readonly string[]> = {
   Display: ["OTDA", "SWOTDA", "NOTDA", "PRA", "VTDA", "BCITDA", "ATL"],
   "Demand Gen": ["OTDA", "SWOTDA", "NOTDA", "PRA", "VTDA", "BCITDA", "ATL"],
   Social: ["OTDA", "SWOTDA", "NOTDA", "PRA", "VTDA", "BCITDA", "ATL"],
@@ -33,11 +55,11 @@ export const PACING_SHEET_TACTICS: Record<string, string> = {
 
 /** All reporting region tokens (longest first for name parsing). */
 export const ALL_REPORTING_REGION_TOKENS = [
-  ...new Set(Object.values(ITTT_REPORTING_REGIONS).flat()),
+  ...new Set(Object.values(PACING_REPORTING_REGIONS).flat()),
 ].sort((a, b) => b.length - a.length);
 
 export function reportingRegionsForTactic(tacticName: string): readonly string[] {
-  return ITTT_REPORTING_REGIONS[tacticName] ?? [];
+  return PACING_REPORTING_REGIONS[tacticName] ?? [];
 }
 
 export function tacticNameToSlug(tacticName: string): string {

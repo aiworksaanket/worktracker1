@@ -12,21 +12,31 @@ Generated structures and tracker items are downstream products of the template. 
 
 ---
 
-## 2. Generation is Additive and Idempotent
+## 2. Generation is a Reconciliation, Not Purely Additive
 
-`generateCampaignStructures()` never deletes anything. It upserts structures and inserts missing tracker items. Running it twice produces the same result as running it once.
+`generateCampaignStructures()` reconciles the database with the current builder configuration:
+- **Adds** new structures and tracker items for regions/nameplates/languages newly in the config.
+- **Deletes** tracker items and their history for structures, nameplates, or languages removed from the config.
 
-**Never add destructive operations to the generation flow.**
+This means regenerating after team members have started work will permanently delete their tracker progress and timeline history for any removed rows. A confirmation dialog is shown before every generate/update action to make this clear.
+
+**Do not call `generateCampaignStructures()` silently. Always confirm with the user first.**
 
 ---
 
-## 3. Tracker History is Immutable
+## 3. Tracker History Write Rules
 
-`campaign_tracker_history` is written only by the `log_tracker_status_change` Postgres trigger. No application code ever inserts, updates, or deletes history rows.
+`campaign_tracker_history` rows are **created** only by the `log_tracker_status_change` Postgres trigger (which runs on every `campaign_tracker_items` status UPDATE). No application code ever INSERT or UPDATE history rows.
 
-This table is the event log for Timeline and Dashboard. Its integrity is foundational.
+During admin-initiated structure regeneration, history rows for **deleted** tracker items are removed by the pruning logic in `lib/region-structure-cleanup.ts` and `lib/sync-campaign-structure.ts`. This is intentional — orphaned history for non-existent tracker items would break Timeline and Dashboard aggregation.
 
-**Never write to `campaign_tracker_history` from application code.**
+The RLS policy on `campaign_tracker_history` enforces this:
+- `SELECT`: authenticated users
+- `INSERT`: **no policy** (trigger inserts bypass RLS and always succeed)
+- `DELETE`: admin only (used only during structure pruning)
+- `UPDATE`: **no policy** (blocked)
+
+**Never add direct INSERT or UPDATE to `campaign_tracker_history` from application code.**
 
 ---
 

@@ -6,6 +6,7 @@ import {
   type DashItem,
   type TrendCount,
 } from "@/lib/dashboard-stats";
+import { loadPacingDashboardSummaries } from "@/lib/pacing/dashboard-summary";
 import type {
   PendingCreativeDetail,
   TypeRegionMeta,
@@ -58,6 +59,7 @@ export default async function DashboardPage() {
     { data: activeCampaigns },
     { data: dbCampaignTypes },
     { data: typeRegions },
+    pacingSummaries,
   ] = await Promise.all([
     supabase
       .from("campaigns")
@@ -75,6 +77,7 @@ export default async function DashboardPage() {
       .from("campaign_type_regions")
       .select("campaign_type_id, region_name, parent_region_name, sort_order")
       .returns<TypeRegionRow[]>(),
+    loadPacingDashboardSummaries(supabase),
   ]);
 
   const campaigns = activeCampaigns ?? [];
@@ -99,6 +102,7 @@ export default async function DashboardPage() {
         trendCounts={[]}
         tacticOrder={PREFERRED_TACTIC_ORDER}
         regionOrder={[]}
+        pacingSummaries={pacingSummaries}
       />
     );
   }
@@ -231,6 +235,7 @@ export default async function DashboardPage() {
       trendCounts={trendCounts}
       tacticOrder={PREFERRED_TACTIC_ORDER}
       regionOrder={regionOrder}
+      pacingSummaries={pacingSummaries}
     />
   );
 }

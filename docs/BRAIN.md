@@ -114,7 +114,7 @@ flowchart TD
 **Campaign operations path:**
 1. Admin configures a **Campaign Type** template (regions, languages, nameplates per tactic/variant)
 2. Admin creates a **Campaign** and configures structure in Campaign Builder
-3. **Generate** creates structures + tracker items (one per nameplate × language)
+3. **Generate / Update** reconciles structures + tracker items — adds new, deletes removed (with confirmation dialog)
 4. Team drags items **Pending → Live** (Social: via Approval Pending)
 5. Postgres trigger writes **history** on every status change
 6. **Timeline** reads history → formatted in-market report

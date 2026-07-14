@@ -258,6 +258,25 @@ export type PacingSyncRun = {
 };
 
 /**
+ * Campaign-type summary rollup — one row per pacing view. Computed during
+ * sync (lib/pacing-sync/run-sync.ts); the Dashboard reads this table only
+ * and never recalculates budget, spend, or pace-status counts itself.
+ */
+export type PacingViewRollupDb = {
+  id: string;
+  pacing_view_id: string;
+  total_budget: number;
+  amount_spent: number;
+  campaign_spend_pct: number | null;
+  campaign_count: number;
+  under_count: number;
+  on_count: number;
+  over_count: number;
+  last_sync_at: string | null;
+  computed_at: string;
+};
+
+/**
  * Minimal Supabase `Database` shape consumed by the typed clients.
  * Extend the `Tables` map as new tables are added in later phases.
  */
@@ -673,6 +692,36 @@ export type Database = {
           error_message?: string | null;
           started_at?: string;
           finished_at?: string | null;
+        };
+        Relationships: [];
+      };
+      pacing_view_rollups: {
+        Row: PacingViewRollupDb;
+        Insert: {
+          id?: string;
+          pacing_view_id: string;
+          total_budget?: number;
+          amount_spent?: number;
+          campaign_spend_pct?: number | null;
+          campaign_count?: number;
+          under_count?: number;
+          on_count?: number;
+          over_count?: number;
+          last_sync_at?: string | null;
+          computed_at?: string;
+        };
+        Update: {
+          id?: string;
+          pacing_view_id?: string;
+          total_budget?: number;
+          amount_spent?: number;
+          campaign_spend_pct?: number | null;
+          campaign_count?: number;
+          under_count?: number;
+          on_count?: number;
+          over_count?: number;
+          last_sync_at?: string | null;
+          computed_at?: string;
         };
         Relationships: [];
       };

@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { ITTT_JULY_VIEW_SLUG } from "@/lib/pacing/constants";
-import { tacticSlugToName } from "@/lib/pacing/constants";
+import {
+  PACING_VIEW_LABELS,
+  PACING_VIEW_SLUGS,
+  tacticSlugToName,
+} from "@/lib/pacing/constants";
 
 type Props = {
   params: Promise<{ viewSlug: string; tacticSlug: string }>;
@@ -11,9 +14,11 @@ type Props = {
 export default async function PacingTacticDetailPage({ params }: Props) {
   const { viewSlug, tacticSlug } = await params;
 
-  if (viewSlug !== ITTT_JULY_VIEW_SLUG) {
+  if (!PACING_VIEW_SLUGS.includes(viewSlug as (typeof PACING_VIEW_SLUGS)[number])) {
     notFound();
   }
+
+  const viewLabel = PACING_VIEW_LABELS[viewSlug] ?? viewSlug;
 
   const tacticName = tacticSlugToName(tacticSlug);
   if (!tacticName) {
@@ -33,7 +38,7 @@ export default async function PacingTacticDetailPage({ params }: Props) {
               href={`/pacing/${viewSlug}`}
               className="hover:text-foreground"
             >
-              ITTT July
+              {viewLabel}
             </Link>
             {" > "}
             {tacticName}
@@ -56,7 +61,7 @@ export default async function PacingTacticDetailPage({ params }: Props) {
             href={`/pacing/${viewSlug}`}
             className="mt-6 inline-block text-sm font-semibold text-primary hover:underline"
           >
-            Back to ITTT July overview
+            Back to {viewLabel} overview
           </Link>
         </div>
       </main>
