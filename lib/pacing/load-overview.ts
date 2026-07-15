@@ -7,6 +7,7 @@ import {
 } from "@/lib/pacing/calculate";
 import {
   PACING_TACTIC_ORDER,
+  PACING_VIEW_CAMPAIGN_TYPE,
   PACING_VIEW_LABELS,
   tacticNameToSlug,
   reportingRegionsForTactic,
@@ -22,25 +23,30 @@ type DbClient = SupabaseClient<Database>;
 function buildEmptyOverview(
   viewSlug: string,
   viewLabel: string,
-  dataAsOf: string | null
+  dataAsOf: string | null,
+  campaignType?: string
 ): PacingOverviewData {
+  const resolvedCampaignType =
+    campaignType ?? PACING_VIEW_CAMPAIGN_TYPE[viewSlug];
   const tactics: PacingTacticSummary[] = PACING_TACTIC_ORDER.map((tacticName) => ({
     tacticId: tacticName,
     tacticName,
     tacticSlug: tacticNameToSlug(tacticName),
     campaignCount: 0,
-    regions: reportingRegionsForTactic(tacticName).map((regionCode, index) => ({
-      regionCode,
-      sortOrder: index,
-      campaignCount: 0,
-      totalBudget: 0,
-      totalSpent: 0,
-      totalExpected: 0,
-      pacingPct: null,
-      underCount: 0,
-      onCount: 0,
-      overCount: 0,
-    })),
+    regions: reportingRegionsForTactic(tacticName, resolvedCampaignType).map(
+      (regionCode, index) => ({
+        regionCode,
+        sortOrder: index,
+        campaignCount: 0,
+        totalBudget: 0,
+        totalSpent: 0,
+        totalExpected: 0,
+        pacingPct: null,
+        underCount: 0,
+        onCount: 0,
+        overCount: 0,
+      })
+    ),
     underCount: 0,
     onCount: 0,
     overCount: 0,
@@ -76,7 +82,7 @@ export async function loadPacingOverview(
 
   const { data: view, error: viewErr } = await supabase
     .from("pacing_views")
-    .select("id, slug, label")
+    .select("id, slug, label, campaign_type")
     .eq("slug", viewSlug)
     .maybeSingle();
 
@@ -110,7 +116,7 @@ export async function loadPacingOverview(
   const dataAsOf = lastSync?.finished_at ?? null;
 
   if (!dbRows?.length && !rollups?.length) {
-    return buildEmptyOverview(view.slug, view.label, dataAsOf);
+    return buildEmptyOverview(view.slug, view.label, dataAsOf, view.campaign_type);
   }
 
   const rows = (dbRows ?? []).map((r) => enrichCampaignRow(dbRowToDomain(r)));
@@ -138,7 +144,7 @@ export async function loadPacingOverview(
         const rollupByRegion = new Map(
           tacticRollups.map((r) => [r.region_code, r])
         );
-        const regions = reportingRegionsForTactic(tacticName).map(
+        const regions = reportingRegionsForTactic(tacticName, view.campaign_type).map(
           (regionCode, index) => {
             const r = rollupByRegion.get(regionCode);
             if (r) {
@@ -199,6 +205,7 @@ export async function loadPacingOverview(
     tacticIdByName,
     expectedFn,
     dataAsOf,
-    false
+    false,
+    view.campaign_type
   );
 }

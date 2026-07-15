@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Calendar, ClipboardCheck, Upload } from "lucide-react";
@@ -14,6 +15,7 @@ import {
   syncPacingView,
   validatePacingConnection,
 } from "@/app/(protected)/pacing/actions";
+import { PACING_VIEW_LABELS, PACING_VIEW_SLUGS } from "@/lib/pacing/constants";
 import type { PacingOverviewData } from "@/lib/pacing/types";
 import type { PacingConnectionValidationReport } from "@/lib/pacing-sync/validate-connection";
 
@@ -50,7 +52,10 @@ export function PacingOverviewClient({
   const [validationReport, setValidationReport] =
     useState<PacingConnectionValidationReport | null>(null);
 
-  const tabs = [{ slug: data.viewSlug, label: data.viewLabel }];
+  const tabs = PACING_VIEW_SLUGS.map((slug) => ({
+    slug,
+    label: PACING_VIEW_LABELS[slug] ?? slug,
+  }));
 
   function handleValidate() {
     setAdminMessage(null);
@@ -138,13 +143,15 @@ export function PacingOverviewClient({
       <div className="shrink-0 bg-background px-8 pb-1 pt-4">
         <div className="flex flex-wrap gap-2">
           {tabs.map((tab) => (
-            <button
+            <Link
               key={tab.slug}
-              type="button"
-              className={cn(filterButtonVariants({ active: true }))}
+              href={`/pacing/${tab.slug}`}
+              className={cn(
+                filterButtonVariants({ active: data.viewSlug === tab.slug })
+              )}
             >
               {tab.label}
-            </button>
+            </Link>
           ))}
         </div>
       </div>

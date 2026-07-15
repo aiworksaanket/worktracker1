@@ -31,10 +31,13 @@ export const PACING_CAMPAIGN_TYPE_LABELS: Record<PacingCampaignTypeSlug, string>
  * Detection rules in priority order. Order matters only if tokens could ever
  * overlap in a single campaign name; today they are mutually exclusive.
  */
-const DETECTION_RULES: { slug: PacingCampaignTypeSlug; token: string }[] = [
-  { slug: "newcomer", token: "newcomer" },
-  { slug: "partservice", token: "partservice" },
-  { slug: "ittt", token: "jandec" },
+const DETECTION_RULES: { slug: PacingCampaignTypeSlug; tokens: string[] }[] = [
+  { slug: "newcomer", tokens: ["newcomer"] },
+  {
+    slug: "partservice",
+    tokens: ["partservice", "p&s", "parts & service", "parts and service"],
+  },
+  { slug: "ittt", tokens: ["jandec", "ittt"] },
 ];
 
 /**
@@ -47,7 +50,7 @@ export function detectCampaignTypeFromName(
 ): PacingCampaignTypeSlug | null {
   const lower = campaignName.toLowerCase();
   for (const rule of DETECTION_RULES) {
-    if (lower.includes(rule.token)) return rule.slug;
+    if (rule.tokens.some((token) => lower.includes(token))) return rule.slug;
   }
   return null;
 }

@@ -15,9 +15,10 @@ import type {
 export function buildRegionRollupsForTacticAccurate(
   tacticName: string,
   rows: PacingCampaignRow[],
-  expectedFn: (row: PacingCampaignRow) => number
+  expectedFn: (row: PacingCampaignRow) => number,
+  campaignType?: string
 ): PacingRegionRollup[] {
-  const regionOrder = reportingRegionsForTactic(tacticName);
+  const regionOrder = reportingRegionsForTactic(tacticName, campaignType);
   const eligible = rows.filter(isPacingEligible);
 
   return regionOrder.map((regionCode, index) => {
@@ -59,7 +60,8 @@ export function buildRegionRollupsForTacticAccurate(
 export function buildTacticSummaries(
   rows: PacingCampaignRow[],
   tacticIdByName: Map<string, string>,
-  expectedFn: (row: PacingCampaignRow) => number
+  expectedFn: (row: PacingCampaignRow) => number,
+  campaignType?: string
 ): PacingTacticSummary[] {
   return PACING_TACTIC_ORDER.map((tacticName) => {
     const tacticId = tacticIdByName.get(tacticName) ?? tacticName;
@@ -71,7 +73,8 @@ export function buildTacticSummaries(
     const regions = buildRegionRollupsForTacticAccurate(
       tacticName,
       tacticRows,
-      expectedFn
+      expectedFn,
+      campaignType
     );
     let underCount = 0;
     let onCount = 0;
@@ -101,10 +104,11 @@ export function buildOverviewFromRows(
   tacticIdByName: Map<string, string>,
   expectedFn: (row: PacingCampaignRow) => number,
   dataAsOf: string | null,
-  isSampleData: boolean
+  isSampleData: boolean,
+  campaignType?: string
 ) {
   const summary: PacingViewSummary = buildViewSummary(rows);
-  const tactics = buildTacticSummaries(rows, tacticIdByName, expectedFn);
+  const tactics = buildTacticSummaries(rows, tacticIdByName, expectedFn, campaignType);
   return {
     viewSlug,
     viewLabel,

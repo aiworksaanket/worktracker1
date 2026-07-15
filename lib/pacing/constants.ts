@@ -19,6 +19,13 @@ export const PACING_VIEW_LABELS: Record<string, string> = {
   [PARTSERVICE_VIEW_SLUG]: "P&S",
 };
 
+/** DB campaign_type per view slug — used when view row is missing or for empty states. */
+export const PACING_VIEW_CAMPAIGN_TYPE: Record<string, string> = {
+  [ITTT_JULY_VIEW_SLUG]: "ITTT",
+  [NEWCOMER_JULY_VIEW_SLUG]: "Newcomer",
+  [PARTSERVICE_VIEW_SLUG]: "P&S",
+};
+
 /** View slug per campaign-type detection slug — used only by the sync layer. */
 export const PACING_VIEW_SLUG_BY_CAMPAIGN_TYPE: Record<PacingCampaignTypeSlug, string> = {
   ittt: ITTT_JULY_VIEW_SLUG,
@@ -37,6 +44,13 @@ export const PACING_REPORTING_REGIONS: Record<string, readonly string[]> = {
   YouTube: ["OTDA", "SWOTDA", "NOTDA", "PRA", "VTDA", "ATL"],
 };
 
+export const PACING_PARTSERVICE_REPORTING_REGIONS: Record<string, readonly string[]> = {
+  Display: ["CEN", "PAC", "PRA"],
+  "Demand Gen": ["CEN", "PAC", "PRA"],
+  Social: ["CEN", "PAC", "PRA"],
+  YouTube: ["CEN", "PAC", "PRA"],
+};
+
 /** Tactic display order on the 2×2 grid. */
 export const PACING_TACTIC_ORDER = [
   "Display",
@@ -44,6 +58,18 @@ export const PACING_TACTIC_ORDER = [
   "Social",
   "YouTube",
 ] as const;
+
+/**
+ * ITTT campaign-name tokens required per tactic worksheet (case-insensitive
+ * substring match). Non-Display ITTT tactics use Jul_Base_* names without
+ * JanDec — see docs/business-rules.md.
+ */
+export const ITTT_TACTIC_WORKSHEET_PATTERNS: Record<string, readonly string[]> = {
+  Display: ["jandec_base_display", "jandec"],
+  "Demand Gen": ["jul_base_demandgen"],
+  Social: ["jul_base_social"],
+  YouTube: ["jul_base_youtube"],
+};
 
 /** Google Sheet worksheet names → tactic names. */
 export const PACING_SHEET_TACTICS: Record<string, string> = {
@@ -55,11 +81,21 @@ export const PACING_SHEET_TACTICS: Record<string, string> = {
 
 /** All reporting region tokens (longest first for name parsing). */
 export const ALL_REPORTING_REGION_TOKENS = [
-  ...new Set(Object.values(PACING_REPORTING_REGIONS).flat()),
+  ...new Set([
+    ...Object.values(PACING_REPORTING_REGIONS).flat(),
+    ...Object.values(PACING_PARTSERVICE_REPORTING_REGIONS).flat(),
+  ]),
 ].sort((a, b) => b.length - a.length);
 
-export function reportingRegionsForTactic(tacticName: string): readonly string[] {
-  return PACING_REPORTING_REGIONS[tacticName] ?? [];
+export function reportingRegionsForTactic(
+  tacticName: string,
+  campaignType?: string
+): readonly string[] {
+  const regions =
+    campaignType === "P&S"
+      ? PACING_PARTSERVICE_REPORTING_REGIONS
+      : PACING_REPORTING_REGIONS;
+  return regions[tacticName] ?? [];
 }
 
 export function tacticNameToSlug(tacticName: string): string {

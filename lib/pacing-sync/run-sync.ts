@@ -190,7 +190,12 @@ export async function syncPacingFromGoogleSheets(
       }
       deactivatedByView.set(view.id, rowsDeactivated);
 
-      await recomputeRegionRollups(supabase, view.id, tacticIdByName);
+      await recomputeRegionRollups(
+        supabase,
+        view.id,
+        tacticIdByName,
+        view.campaign_type
+      );
       await recomputeViewSummaryRollup(supabase, view.id);
 
       const runId = runIdByViewId.get(view.id);
@@ -236,7 +241,8 @@ export async function syncPacingFromGoogleSheets(
 async function recomputeRegionRollups(
   supabase: DbClient,
   viewId: string,
-  tacticIdByName: Map<string, string>
+  tacticIdByName: Map<string, string>,
+  campaignType: string
 ) {
   const { data: dbRows } = await supabase
     .from("pacing_campaign_rows")
@@ -259,7 +265,8 @@ async function recomputeRegionRollups(
     const rollups = buildRegionRollupsForTacticAccurate(
       tacticName,
       tacticRows,
-      expectedFn
+      expectedFn,
+      campaignType
     );
     for (const rollup of rollups) {
       rollupInserts.push({
