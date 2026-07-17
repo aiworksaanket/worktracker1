@@ -69,6 +69,54 @@ export function timelineRegionRule(parent: string | null): TimelineRegionRule {
   return TIMELINE_REGION_RULES[parent] ?? "standalone";
 }
 
+/** Fixed parent-region sequence for timeline display (all campaign types). */
+export const TIMELINE_PARENT_REGION_ORDER = ["CEN", "PRA", "PAC", "ATL"] as const;
+
+/** Fixed subregion sequence for timeline display (all campaign types). */
+export const TIMELINE_SUBREGION_ORDER = [
+  "OTDA",
+  "SWOTDA",
+  "NOTDA",
+  "AB",
+  "MB",
+  "SK",
+  "VTDA",
+  "BCITDA",
+  "ATL",
+] as const;
+
+export function timelineSubregionSortRank(name: string): number {
+  const i = TIMELINE_SUBREGION_ORDER.indexOf(
+    name as (typeof TIMELINE_SUBREGION_ORDER)[number]
+  );
+  return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+}
+
+function timelineParentSortRank(parent: string | null, leaf: string): number {
+  const parentKey = parent ?? (leaf === "ATL" ? "ATL" : leaf);
+  const i = TIMELINE_PARENT_REGION_ORDER.indexOf(
+    parentKey as (typeof TIMELINE_PARENT_REGION_ORDER)[number]
+  );
+  return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+}
+
+/** Composite display rank for one region heading block. */
+export function timelineRegionDisplayOrder(
+  regionLeaf: string,
+  regionParent: string | null
+): number {
+  return (
+    timelineParentSortRank(regionParent, regionLeaf) * 100 +
+    timelineSubregionSortRank(regionLeaf)
+  );
+}
+
+/** Present subregions sorted in fixed business order; skips absent regions. */
+export function sortTimelineSubregionsPresent(leaves: string[]): string[] {
+  const present = new Set(leaves);
+  return TIMELINE_SUBREGION_ORDER.filter((leaf) => present.has(leaf));
+}
+
 /** Live-status scope for one region heading (all tracker items under that heading). */
 export type HeadingLiveStatus = {
   total: number;
@@ -543,7 +591,7 @@ export function buildTimelineReport(
  */
 function buildRegionBlocks(
   blocks: SubBlock[],
-  regionOrder: Record<string, number>,
+  _regionOrder: Record<string, number>,
   options: {
     structureLeavesByKey?: Map<string, string[]>;
     headingLiveStatusByKey?: Map<string, HeadingLiveStatus>;
@@ -574,7 +622,7 @@ function buildRegionBlocks(
     );
 
     result.push({
-      order: orderOf(sb.regionLeaf, regionOrder),
+      order: timelineRegionDisplayOrder(sb.regionLeaf, sb.regionParent),
       block: {
         id: nextId("reg"),
         heading,
@@ -589,17 +637,24 @@ function buildRegionBlocks(
     const campaignId = parts[0];
     const tacticId = parts[1];
     const parent = parts[2];
-    const structureKey = structureSiblingsKey(campaignId, tacticId, parent);
     const sortedMembers = members
       .slice()
-      .sort((a, b) => orderOf(a.regionLeaf, regionOrder) - orderOf(b.regionLeaf, regionOrder));
-    const subs =
-      options.structureLeavesByKey?.get(structureKey) ??
-      sortedMembers.map((m) => m.regionLeaf);
+      .sort(
+        (a, b) =>
+          timelineSubregionSortRank(a.regionLeaf) -
+          timelineSubregionSortRank(b.regionLeaf)
+      );
+    const subs = sortTimelineSubregionsPresent(
+      sortedMembers.map((m) => m.regionLeaf)
+    );
     const scopeKey = headingScopeKey(campaignId, tacticId, parent, "");
 
     result.push({
-      order: Math.min(...subs.map((s) => orderOf(s, regionOrder))),
+      order: Math.min(
+        ...sortedMembers.map((m) =>
+          timelineRegionDisplayOrder(m.regionLeaf, parent)
+        )
+      ),
       block: {
         id: nextId("reg"),
         heading: `${parent} (${oxford(subs)})`,
@@ -643,10 +698,6 @@ function toReportRow(r: BuiltRow): ReportRow {
     languages: r.languages,
     date: r.date,
   };
-}
-
-function orderOf(name: string, regionOrder: Record<string, number>): number {
-  return regionOrder[name] ?? Number.MAX_SAFE_INTEGER;
 }
 
 /**

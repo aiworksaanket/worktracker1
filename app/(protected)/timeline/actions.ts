@@ -14,6 +14,8 @@ import {
   stripAudience,
   structureNameplateOrderKey,
   structureSiblingsKey,
+  sortTimelineSubregionsPresent,
+  timelineSubregionSortRank,
   type Coverage,
   type HeadingLiveStatus,
   type TimelineEvent,
@@ -75,7 +77,7 @@ type ItemRow = {
 function sortTrackerItemsForTimeline(
   items: ItemRow[],
   structureById: Map<string, StructureRow>,
-  regionOrder: Record<string, number>,
+  _regionOrder: Record<string, number>,
   nameplateOrderByKey: Map<string, number>
 ): ItemRow[] {
   return [...items].sort((a, b) => {
@@ -90,11 +92,11 @@ function sortTrackerItemsForTimeline(
       return sa.tactic_id.localeCompare(sb.tactic_id);
     }
 
-    const regionRankA = regionOrder[sa.region_name] ?? Number.MAX_SAFE_INTEGER;
-    const regionRankB = regionOrder[sb.region_name] ?? Number.MAX_SAFE_INTEGER;
+    const regionRankA = timelineSubregionSortRank(sa.region_name);
+    const regionRankB = timelineSubregionSortRank(sb.region_name);
     if (regionRankA !== regionRankB) return regionRankA - regionRankB;
     if (sa.region_name !== sb.region_name) {
-      return sa.region_name.localeCompare(sb.region_name);
+      return a.id.localeCompare(b.id);
     }
     if (a.campaign_structure_id !== b.campaign_structure_id) {
       return a.campaign_structure_id.localeCompare(b.campaign_structure_id);
@@ -425,7 +427,7 @@ function buildStructureLeavesByKey(
   structures: StructureRow[],
   campaignById: Map<string, { campaign_type: string }>,
   regionParentsByType: Map<string, Record<string, string | null>>,
-  regionOrder: Record<string, number>
+  _regionOrder: Record<string, number>
 ): Map<string, string[]> {
   const leavesByKey = new Map<string, Set<string>>();
 
@@ -443,14 +445,7 @@ function buildStructureLeavesByKey(
 
   const result = new Map<string, string[]>();
   for (const [key, leaves] of leavesByKey) {
-    result.set(
-      key,
-      [...leaves].sort(
-        (a, b) =>
-          (regionOrder[a] ?? Number.MAX_SAFE_INTEGER) -
-          (regionOrder[b] ?? Number.MAX_SAFE_INTEGER)
-      )
-    );
+    result.set(key, sortTimelineSubregionsPresent([...leaves]));
   }
   return result;
 }
