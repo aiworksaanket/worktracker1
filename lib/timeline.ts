@@ -231,6 +231,7 @@ function dayKey(iso: string): string {
 
 /**
  * Format a YYYY-MM-DD day key → "Jun 12 (Fri)" using Eastern Canada timezone.
+ * July uses the full month name ("July"); Thursday uses "Thurs".
  * We anchor to noon UTC so the date is always within the same Eastern day
  * regardless of DST offset (UTC-4 summer / UTC-5 winter).
  */
@@ -245,7 +246,10 @@ export function formatDate(key: string): string {
   });
   const parts = fmt.formatToParts(d);
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-  return `${get("month")} ${get("day")} (${get("weekday")})`;
+  const monthNum = Number(key.slice(5, 7));
+  const month = monthNum === 7 ? "July" : get("month");
+  const weekday = get("weekday") === "Thu" ? "Thurs" : get("weekday");
+  return `${month} ${get("day")} (${weekday})`;
 }
 
 /** Oxford-style join for nameplates / regions: ["A"]→"A", ["A","B"]→"A & B". */

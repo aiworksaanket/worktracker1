@@ -112,7 +112,7 @@ export function parseDateStr(
 ): { month: number; day: number; weekday: string | null } | null {
   const m = raw
     .trim()
-    .match(/^([A-Za-z]{3,9})\s+(\d{1,2})(?:\s*\(([A-Za-z]{3})\))?/);
+    .match(/^([A-Za-z]{3,9})\s+(\d{1,2})(?:\s*\(([A-Za-z]{3,5})\))?/);
   if (!m) return null;
   const monthKey = m[1].slice(0, 3).toLowerCase();
   const month = MONTH_MAP[monthKey];
