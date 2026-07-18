@@ -13,7 +13,7 @@ import {
 import type { PostgrestError } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/client";
-import { campaignTodayKey } from "@/lib/go-live-date";
+import { campaignTodayKey, formatGoLiveDateChip } from "@/lib/go-live-date";
 import { cn } from "@/lib/utils";
 import {
   GoLiveDateChangeButton,
@@ -187,10 +187,31 @@ function formatPostgrestError(error: PostgrestError): string {
 // Sub-components (DnD)
 // ---------------------------------------------------------------------------
 
+function ChipLabel({
+  code,
+  goLiveDate,
+  dateEditMode,
+}: {
+  code: string;
+  goLiveDate: string | null;
+  dateEditMode?: boolean;
+}) {
+  const dateLabel =
+    dateEditMode && goLiveDate ? formatGoLiveDateChip(goLiveDate) : null;
+  if (!dateLabel) return <>{code}</>;
+  return (
+    <>
+      {code}{" "}
+      <span className="font-bold text-primary">{dateLabel}</span>
+    </>
+  );
+}
+
 function DraggableChip({
   itemId,
   code,
   currentStatus,
+  goLiveDate,
   compact,
   dateEditMode,
   isSelected,
@@ -220,10 +241,11 @@ function DraggableChip({
         className={cn(
           "inline-flex items-center rounded bg-muted font-bold text-muted-foreground transition-colors",
           compact ? "px-3 py-1.5 text-[11px]" : "px-4 py-2 text-xs",
+          dateEditMode && goLiveDate && (compact ? "px-3.5" : "px-4.5"),
           isSelected && "ring-2 ring-primary bg-primary/10 text-foreground"
         )}
       >
-        {code}
+        <ChipLabel code={code} goLiveDate={goLiveDate} dateEditMode={dateEditMode} />
       </button>
     );
   }
@@ -241,10 +263,11 @@ function DraggableChip({
       <span
         className={cn(
           "inline-flex items-center rounded bg-muted font-bold text-muted-foreground",
-          compact ? "px-3 py-1.5 text-[11px]" : "px-4 py-2 text-xs"
+          compact ? "px-3 py-1.5 text-[11px]" : "px-4 py-2 text-xs",
+          dateEditMode && goLiveDate && (compact ? "px-3.5" : "px-4.5")
         )}
       >
-        {code}
+        <ChipLabel code={code} goLiveDate={goLiveDate} dateEditMode={dateEditMode} />
       </span>
     </span>
   );

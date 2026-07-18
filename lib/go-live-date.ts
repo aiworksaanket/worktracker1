@@ -9,3 +9,12 @@ export function campaignTodayKey(): string {
 export function goLiveDateToIso(date: string): string {
   return `${date}T12:00:00Z`;
 }
+
+/** Compact DD/M label for tracker Change Date chips (e.g. "17/7", "03/8"). */
+export function formatGoLiveDateChip(date: string): string | null {
+  const match = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const day = match[3];
+  const month = String(parseInt(match[2], 10));
+  return `${day}/${month}`;
+}

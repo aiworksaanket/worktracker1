@@ -28,6 +28,56 @@
 import { CAMPAIGN_TZ, formatDate, isAllLangLanguages } from "./timeline";
 import type { TimelineReport } from "./timeline";
 
+/** Rows merged by went-live date embed "Nameplate (langs)" segments in nameplates. */
+function isDateGroupedRow(row: { nameplates: string; languages: string }): boolean {
+  return !row.languages.trim() && /\([^)]+\)/.test(row.nameplates);
+}
+
+function splitDateGroupedSegments(nameplates: string): string[] {
+  const segments: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const ch of nameplates) {
+    if (ch === "(") depth++;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    else if (ch === "," && depth === 0) {
+      if (current.trim()) segments.push(current.trim());
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  if (current.trim()) segments.push(current.trim());
+  return segments;
+}
+
+function nameplateFromSegment(segment: string): string {
+  const idx = segment.lastIndexOf(" (");
+  return idx >= 0 ? segment.slice(0, idx).trim() : segment.trim();
+}
+
+function languagesFromSegment(segment: string): string {
+  const idx = segment.lastIndexOf(" (");
+  if (idx < 0) return "";
+  const inner = segment.slice(idx + 2);
+  return inner.endsWith(")") ? inner.slice(0, -1).trim() : inner.trim();
+}
+
+function rowNameplateTokens(row: { nameplates: string; languages: string }): string[] {
+  if (isDateGroupedRow(row)) {
+    return splitDateGroupedSegments(row.nameplates).flatMap((seg) =>
+      nameplateFromSegment(seg)
+        .split(/&+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
+  }
+  return row.nameplates
+    .split(/[,&]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 // ─── Public types ─────────────────────────────────────────────────────────────
 
 export type ValidationIssueType =
@@ -467,7 +517,71 @@ export function validateReport(
         const loc: ValidationLocation = { tacticIndex: ti, regionIndex: ri, rowIndex: wi };
 
         // 1. Missing language
-        if (!row.languages.trim()) {
+        if (isDateGroupedRow(row)) {
+          for (const seg of splitDateGroupedSegments(row.nameplates)) {
+            const langStr = languagesFromSegment(seg);
+            if (langStr && isAllLangLanguages(langStr)) continue;
+            if (validLanguageCodes.size > 0 && langStr) {
+              const langs = langStr
+                .split(/[,&]+/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+              for (const lang of langs) {
+                if (!validLanguageCodes.has(lang.toUpperCase())) {
+                  const upper = lang.toUpperCase();
+                  const close = [...validLanguageCodes].find((c) =>
+                    c.startsWith(upper.slice(0, 2))
+                  );
+                  add({
+                    type: "invalid_language",
+                    severity: "error",
+                    message: `Invalid language code "${lang}"`,
+                    location: { ...loc, field: "languages" },
+                    context: {
+                      tactic: tacticLabel,
+                      region: regionLabel,
+                      row: row.nameplates || "row",
+                      fieldLabel: "Language",
+                      currentValue: lang,
+                      expectedValue: close,
+                    },
+                    elementId: rowElId,
+                  });
+                }
+              }
+              const seen = new Set<string>();
+              const dups = new Set<string>();
+              for (const l of langs) {
+                const k = l.toLowerCase();
+                if (seen.has(k)) dups.add(l);
+                else seen.add(k);
+              }
+              if (dups.size > 0) {
+                const dupList = Array.from(dups).join(", ");
+                add({
+                  type: "duplicate_language",
+                  severity: "warning",
+                  message: `Duplicate language${dups.size > 1 ? "s" : ""}: ${dupList}`,
+                  location: { ...loc, field: "languages" },
+                  context: {
+                    tactic: tacticLabel,
+                    region: regionLabel,
+                    row: row.nameplates || "row",
+                    fieldLabel: "Language",
+                    currentValue: langStr,
+                    expectedValue: langs
+                      .filter(
+                        (l, i, a) =>
+                          a.findIndex((x) => x.toLowerCase() === l.toLowerCase()) === i
+                      )
+                      .join(", "),
+                  },
+                  elementId: rowElId,
+                });
+              }
+            }
+          }
+        } else if (!row.languages.trim()) {
           add({
             type: "missing_language",
             severity: "error",
@@ -572,10 +686,7 @@ export function validateReport(
 
         // 3b. Duplicate nameplate within this row (e.g. "TacomaGas & TacomaGas")
         if (row.nameplates.trim()) {
-          const npItems = row.nameplates
-            .split(/[,&]+/)
-            .map((s) => s.trim())
-            .filter(Boolean);
+          const npItems = rowNameplateTokens(row);
           const seenNp = new Set<string>();
           const dupNp = new Set<string>();
           for (const np of npItems) {
@@ -626,10 +737,7 @@ export function validateReport(
 
         // 4. Validate each individual nameplate against the library
         if (row.nameplates.trim() && validNameplateNames.size > 0) {
-          const names = row.nameplates
-            .split(/[,&]+/)
-            .map((s) => s.trim())
-            .filter(Boolean);
+          const names = rowNameplateTokens(row);
           for (const np of names) {
             if (!validNameplateNames.has(np)) {
               // Check for a close match (case-insensitive)

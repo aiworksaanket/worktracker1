@@ -706,7 +706,8 @@ function toReportRow(r: BuiltRow): ReportRow {
  * Within each day:
  *   1. collect each nameplate's languages (first-seen order),
  *   2. combine nameplates that share an identical language set,
- *   3. emit "Oxford(nameplates) (languages) - date".
+ *   3. join all nameplate/language groups for that day into one row:
+ *      "Oxford(np) (langs), Oxford(np) (langs), … - date".
  * Rows are ordered chronologically; the user can reorder in Edit mode.
  */
 function buildRows(
@@ -780,6 +781,7 @@ function buildRows(
       .sort(([, a], [, b]) => a.order - b.order || a.names[0].localeCompare(b.names[0]))
       .map(([sig]) => sig);
 
+    const daySegments: string[] = [];
     for (const sig of sigOrder) {
       const g = sigGroups.get(sig)!;
       g.names.sort((a, b) => {
@@ -790,14 +792,20 @@ function buildRows(
           nameplateSortRank(sampleB?.campaignStructureId, b, nameplateOrderByKey);
         return rank !== 0 ? rank : a.localeCompare(b);
       });
+      const npLabel = oxford(g.names);
+      const langs = formatLanguagesForRow(
+        g.langs,
+        g.names,
+        dayEvents,
+        configuredLangsByKey
+      );
+      daySegments.push(langs ? `${npLabel} (${langs})` : npLabel);
+    }
+
+    if (daySegments.length > 0) {
       rows.push({
-        nameplates: oxford(g.names),
-        languages: formatLanguagesForRow(
-          g.langs,
-          g.names,
-          dayEvents,
-          configuredLangsByKey
-        ),
+        nameplates: daySegments.join(", "),
+        languages: "",
         date: formatDate(day),
         dayKey: day,
       });
