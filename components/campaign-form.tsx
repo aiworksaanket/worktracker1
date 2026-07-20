@@ -69,6 +69,11 @@ export function CampaignForm({
       return;
     }
 
+    if (startDate && endDate && endDate < startDate) {
+      setError("End date must be on or after the start date.");
+      return;
+    }
+
     setLoading(true);
     const supabase = createClient();
 
@@ -329,6 +334,7 @@ export function CampaignForm({
             id="end-date"
             type="date"
             value={endDate}
+            min={startDate || undefined}
             onChange={(e) => setEndDate(e.target.value)}
           />
         </div>

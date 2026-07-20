@@ -305,8 +305,13 @@ function CampaignRow({
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-CA", {
+  // Noon UTC avoids off-by-one shifts for YYYY-MM-DD values.
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T12:00:00Z` : iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
     month: "short",
     year: "numeric",
-  });
+    timeZone: "UTC",
+  }).format(d);
 }

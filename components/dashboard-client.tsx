@@ -139,10 +139,16 @@ export function DashboardClient({
                 />
               </div>
 
-              <div className={DASHBOARD_ROW}>
-                {pacingSummaries.map((summary) => (
-                  <CampaignPacingCard key={summary.viewSlug} summary={summary} />
-                ))}
+              <div className="flex min-h-0 flex-1 flex-col gap-2.5 md:gap-3">
+                <SectionLabel>Campaign Pacing</SectionLabel>
+                <div className={DASHBOARD_ROW}>
+                  {pacingSummaries.map((summary) => (
+                    <CampaignPacingCard
+                      key={summary.viewSlug}
+                      summary={summary}
+                    />
+                  ))}
+                </div>
               </div>
             </div>
           ) : (
@@ -191,9 +197,9 @@ export function DashboardClient({
 
 function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <span className="text-xs font-semibold tracking-wide text-muted-foreground">
+    <h2 className="text-sm font-bold tracking-tight text-foreground">
       {children}
-    </span>
+    </h2>
   );
 }
 
@@ -212,8 +218,9 @@ const DASHBOARD_CELL_SUMMARY =
 const DASHBOARD_CARD =
   "overflow-hidden rounded-lg border border-border bg-card shadow-sm";
 
+/** Upper summary row + Campaign Pacing band — larger gap separates the two. */
 const DASHBOARD_GRID =
-  "flex min-h-0 flex-col gap-3 md:h-full md:overflow-hidden md:gap-4";
+  "flex min-h-0 flex-col gap-6 md:h-full md:overflow-hidden md:gap-8";
 
 const DASHBOARD_ROW =
   "grid shrink-0 grid-cols-1 gap-3 md:min-h-0 md:flex-1 md:grid-cols-3 md:gap-4 md:items-stretch";
@@ -362,7 +369,7 @@ function CompletionCard({
           {rows.map((r) => (
             <div
               key={r.name}
-              className="grid grid-cols-[1fr_auto_1.1fr] items-center gap-2 border-t border-border/60 py-1.5"
+              className="grid min-h-9 flex-1 grid-cols-[1fr_auto_1.1fr] items-center gap-2 border-t border-border/60 py-2"
             >
               <span className="text-xs font-semibold text-foreground">{r.name}</span>
               <span className="whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground">
@@ -440,11 +447,29 @@ function CampaignSpendBar({ pct }: { pct: number | null }) {
   );
 }
 
-function PacingMetaLabel({ children }: { children: ReactNode }) {
+function PacingStatCell({
+  label,
+  children,
+  labelClassName,
+}: {
+  label: string;
+  children: ReactNode;
+  labelClassName?: string;
+}) {
   return (
-    <p className="text-xs font-semibold tracking-wide text-muted-foreground">
-      {children}
-    </p>
+    <div className="flex min-w-0 flex-col items-center justify-center px-2 py-1 text-center">
+      <p
+        className={cn(
+          "text-xs font-semibold tracking-wide text-muted-foreground",
+          labelClassName
+        )}
+      >
+        {label}
+      </p>
+      <div className="mt-1 text-sm font-bold tabular-nums text-foreground">
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -455,79 +480,79 @@ function CampaignPacingCard({ summary }: { summary: PacingDashboardCardData }) {
 
   return (
     <section className={cn(DASHBOARD_CELL_PACING, DASHBOARD_CARD)}>
-      <SectionLabel>Campaign Pacing</SectionLabel>
-
-      <div className="mt-2 flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-bold text-foreground">{summary.viewLabel}</h3>
-        <span className="text-xl font-bold tabular-nums leading-none text-foreground lg:text-2xl">
-          {summary.campaignSpendPct !== null
-            ? `${fmtPct1(summary.campaignSpendPct)}%`
-            : "—"}
-        </span>
-      </div>
-      <p className="text-xs font-medium text-muted-foreground">Campaign Spend</p>
-
-      <CampaignSpendBar pct={summary.campaignSpendPct} />
-
-      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-        <div>
-          <PacingMetaLabel>Budget</PacingMetaLabel>
-          <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
-            {fmtCardCurrency(summary.totalBudget)}
-          </p>
-        </div>
-        <div>
-          <PacingMetaLabel>Amount Spent</PacingMetaLabel>
-          <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
-            {fmtCardCurrency(summary.amountSpent)}
-          </p>
-        </div>
-        <div>
-          <PacingMetaLabel>Campaigns</PacingMetaLabel>
-          <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
-            {summary.campaignCount}
-          </p>
-        </div>
-      </div>
-
-      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-        <div>
-          <PacingMetaLabel>Under Pace</PacingMetaLabel>
-          <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
-            {summary.underCount}{" "}
-            <span className="text-xs font-medium text-muted-foreground">
-              ({fmtPct1(pacingBucketPct(summary.underCount))}%)
+      <div className="flex min-h-0 flex-1 flex-col">
+        {/* Campaign identity + spend */}
+        <div className="shrink-0">
+          <div className="flex items-baseline justify-between gap-2">
+            <h3 className="text-sm font-bold tracking-tight text-foreground">
+              {summary.viewLabel}
+            </h3>
+            <span className="text-xl font-bold tabular-nums leading-none text-foreground lg:text-2xl">
+              {summary.campaignSpendPct !== null
+                ? `${fmtPct1(summary.campaignSpendPct)}%`
+                : "—"}
             </span>
+          </div>
+          <p className="text-xs font-medium text-muted-foreground">
+            Campaign Spend
           </p>
+          <CampaignSpendBar pct={summary.campaignSpendPct} />
         </div>
-        <div>
-          <PacingMetaLabel>On Pace</PacingMetaLabel>
-          <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
-            {summary.onCount}{" "}
-            <span className="text-xs font-medium text-muted-foreground">
-              ({fmtPct1(pacingBucketPct(summary.onCount))}%)
-            </span>
-          </p>
-        </div>
-        <div>
-          <PacingMetaLabel>Over Pace</PacingMetaLabel>
-          <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
-            {summary.overCount}{" "}
-            <span className="text-xs font-medium text-muted-foreground">
-              ({fmtPct1(pacingBucketPct(summary.overCount))}%)
-            </span>
-          </p>
-        </div>
-      </div>
 
-      <div className="mt-auto flex items-center justify-between border-t border-border pt-2 text-xs text-muted-foreground">
-        <span>As of {fmtLastUpdated(summary.lastSyncAt)}</span>
-        <Link
-          href={`/pacing/${summary.viewSlug}`}
-          className="font-semibold text-primary hover:underline"
-        >
-          View Pacing Details →
-        </Link>
+        {/* Budget / spend / campaign counts */}
+        <div className="mt-3 flex min-h-0 flex-1 flex-col justify-center border-y border-border">
+          <div className="grid grid-cols-3 divide-x divide-border">
+            <PacingStatCell label="Budget">
+              {fmtCardCurrency(summary.totalBudget)}
+            </PacingStatCell>
+            <PacingStatCell label="Amount Spent">
+              {fmtCardCurrency(summary.amountSpent)}
+            </PacingStatCell>
+            <PacingStatCell label="Campaigns">
+              {summary.campaignCount}
+            </PacingStatCell>
+          </div>
+        </div>
+
+        {/* Pace buckets */}
+        <div className="flex min-h-0 flex-1 flex-col justify-center border-b border-border">
+          <div className="grid grid-cols-3 divide-x divide-border">
+            <PacingStatCell
+              label="Under Pace"
+              labelClassName="text-status-under"
+            >
+              {summary.underCount}{" "}
+              <span className="text-xs font-medium text-muted-foreground">
+                ({fmtPct1(pacingBucketPct(summary.underCount))}%)
+              </span>
+            </PacingStatCell>
+            <PacingStatCell label="On Pace" labelClassName="text-status-on">
+              {summary.onCount}{" "}
+              <span className="text-xs font-medium text-muted-foreground">
+                ({fmtPct1(pacingBucketPct(summary.onCount))}%)
+              </span>
+            </PacingStatCell>
+            <PacingStatCell
+              label="Over Pace"
+              labelClassName="text-status-over"
+            >
+              {summary.overCount}{" "}
+              <span className="text-xs font-medium text-muted-foreground">
+                ({fmtPct1(pacingBucketPct(summary.overCount))}%)
+              </span>
+            </PacingStatCell>
+          </div>
+        </div>
+
+        <div className="mt-auto flex shrink-0 items-center justify-between pt-2 text-xs text-muted-foreground">
+          <span>As of {fmtLastUpdated(summary.lastSyncAt)}</span>
+          <Link
+            href={`/pacing/${summary.viewSlug}`}
+            className="font-semibold text-primary hover:underline"
+          >
+            View Pacing Details →
+          </Link>
+        </div>
       </div>
     </section>
   );
