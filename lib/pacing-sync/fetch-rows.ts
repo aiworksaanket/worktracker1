@@ -4,7 +4,10 @@ import {
   resolveColumnIndex,
 } from "@/lib/pacing-sync/column-headers";
 import { getGoogleSheetsClient } from "@/lib/pacing-sync/google-auth";
-import { PACING_SHEET_TACTICS } from "@/lib/pacing/constants";
+import {
+  PACING_REQUIRED_TACTICS,
+  resolveWorksheetForTactic,
+} from "@/lib/pacing-sync/config";
 
 /** Raw campaign fields imported from the pacing workbook (source of truth). */
 export type RawSheetRow = {
@@ -100,10 +103,25 @@ export async function fetchTacticSheetRows(
 }
 
 export async function fetchAllTacticSheetRows(): Promise<RawSheetRow[]> {
+  const { sheets, spreadsheetId } = await getGoogleSheetsClient();
+  const meta = await sheets.spreadsheets.get({
+    spreadsheetId,
+    fields: "sheets.properties.title",
+  });
+  const availableSheets =
+    meta.data.sheets
+      ?.map((s) => s.properties?.title)
+      .filter((t): t is string => Boolean(t)) ?? [];
+
   const all: RawSheetRow[] = [];
   const warnings: string[] = [];
 
-  for (const sheetName of Object.keys(PACING_SHEET_TACTICS)) {
+  for (const tacticName of PACING_REQUIRED_TACTICS) {
+    const sheetName = resolveWorksheetForTactic(tacticName, availableSheets);
+    if (!sheetName) {
+      warnings.push(`No worksheet found for tactic "${tacticName}"`);
+      continue;
+    }
     try {
       const rows = await fetchTacticSheetRows(sheetName);
       all.push(...rows);

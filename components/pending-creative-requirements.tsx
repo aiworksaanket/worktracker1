@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Copy, Info } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,7 @@ const PENDING_TACTIC_ORDER = ["Display", "Demand Gen", "Social", "YouTube", "3P 
 async function copyToClipboard(text: string) {
   try {
     await navigator.clipboard.writeText(text);
+    toast.success("Pending creatives copied");
   } catch {
     const ta = document.createElement("textarea");
     ta.value = text;
@@ -38,6 +40,7 @@ async function copyToClipboard(text: string) {
     ta.select();
     document.execCommand("copy");
     document.body.removeChild(ta);
+    toast.success("Pending creatives copied");
   }
 }
 
@@ -246,7 +249,7 @@ function RegionAccordion({
             className={cn(
               "shrink-0 rounded-full px-3 py-0.5 text-sm font-bold tabular-nums",
               region.pendingCount > 0
-                ? "bg-[#f1dede] text-primary"
+                ? "bg-status-pending text-primary"
                 : "bg-muted text-muted-foreground"
             )}
           >
@@ -320,10 +323,10 @@ function SubRegionNavItem({
       type="button"
       onClick={onSelect}
       className={cn(
-        "flex min-w-[7rem] flex-col items-start rounded-lg px-4 py-3 text-left transition-all md:min-w-0",
+        "flex min-w-[7rem] flex-col items-start rounded-lg border px-4 py-3 text-left transition-all md:min-w-0",
         isActive
-          ? "border-l-4 border-primary bg-[#f1dede] text-primary"
-          : "text-muted-foreground hover:bg-muted/80"
+          ? "border-primary/30 bg-status-pending text-primary"
+          : "border-transparent text-muted-foreground hover:bg-muted/80"
       )}
     >
       <span className="text-xs font-semibold uppercase tracking-wide">

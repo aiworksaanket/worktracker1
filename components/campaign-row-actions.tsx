@@ -2,10 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 
 import { deleteCampaign } from "@/app/(protected)/campaigns/actions";
-import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { OverflowMenu } from "@/components/ui/overflow-menu";
 
 /**
  * Admin-only delete control for a single campaign row on the Campaign Builder page.
@@ -29,25 +30,31 @@ export function CampaignRowActions({
       if (!result.ok) {
         setConfirmOpen(false);
         setError(result.error);
+        toast.error("Couldn’t delete campaign");
         return;
       }
       setConfirmOpen(false);
+      toast.success("Campaign deleted");
       router.refresh();
     });
   }
 
   return (
     <>
-      <Button
-        variant="outline"
-        onClick={() => {
-          setError(null);
-          setConfirmOpen(true);
-        }}
-        disabled={isPending}
-      >
-        Delete
-      </Button>
+      <OverflowMenu
+        label={`Actions for ${name}`}
+        items={[
+          {
+            label: "Delete",
+            destructive: true,
+            disabled: isPending,
+            onSelect: () => {
+              setError(null);
+              setConfirmOpen(true);
+            },
+          },
+        ]}
+      />
 
       {error && (
         <p className="basis-full text-right text-xs text-destructive">{error}</p>

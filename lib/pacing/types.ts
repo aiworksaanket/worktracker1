@@ -68,3 +68,36 @@ export type PacingOverviewData = {
   dataAsOf: string | null;
   isSampleData: boolean;
 };
+
+/** Read-only campaign row for tactic detail tables. */
+export type PacingCampaignTableRow = {
+  id: string;
+  /** Full DV360 name — retained internally, not shown in the table. */
+  campaignNameRaw: string;
+  /** Region/subregion identifier displayed in the Campaign Name column. */
+  regionCode: string;
+  wentLiveOn: string;
+  totalFlightDays: number | null;
+  daysCompleted: number | null;
+  daysRemaining: number | null;
+  budget: number;
+  amountSpent: number;
+  remainingBudget: number;
+  dailyCap: number | null;
+  currentPerDay: number | null;
+  pacingPct: number | null;
+  pacingStatus: PacingStatus;
+  totalSpendPct: number | null;
+};
+
+/** Full payload for a tactic detail page. */
+export type PacingTacticDetailData = {
+  viewSlug: string;
+  viewLabel: string;
+  tacticId: string;
+  tacticName: string;
+  tacticSlug: string;
+  summary: PacingViewSummary;
+  campaigns: PacingCampaignTableRow[];
+  dataAsOf: string | null;
+};

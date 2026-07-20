@@ -1,8 +1,11 @@
 "use client";
 
 import { useMemo, useReducer, useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
+import { EmptyState } from "@/components/empty-state";
+import { InlineAlert } from "@/components/inline-alert";
 import { Button, filterButtonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -50,6 +53,10 @@ type Props = {
   validNameplates: string[];
   /** Region names from the DB library, e.g. ["PAC","CEN","ATL","VTDA","BCITDA"]. */
   validRegions: string[];
+  /** Campaign type from sidebar URL (?type=). Falls back to first available type. */
+  initialCampaignType?: string;
+  /** Latest campaign for the selected type — preselected instead of "All campaigns". */
+  initialCampaignId?: string;
 };
 
 // ─── Undo / Redo history reducer ──────────────────────────────────────────────
@@ -153,12 +160,31 @@ export function TimelineWorkspace({
   validLanguages,
   validNameplates,
   validRegions,
+  initialCampaignType,
+  initialCampaignId,
 }: Props) {
   // ── Filters ─────────────────────────────────────────────────────────────────
-  const [campaignType, setCampaignType] = useState<string>(campaignTypes[0] ?? "");
-  const [campaignId, setCampaignId] = useState<string>(""); // "" = all of type
+  const resolvedType =
+    initialCampaignType && campaignTypes.includes(initialCampaignType)
+      ? initialCampaignType
+      : (campaignTypes[0] ?? "");
+  const resolvedCampaignId =
+    initialCampaignId &&
+    campaigns.some(
+      (c) => c.id === initialCampaignId && c.campaignType === resolvedType
+    )
+      ? initialCampaignId
+      : (campaigns.find((c) => c.campaignType === resolvedType)?.id ?? "");
+  const [campaignType, setCampaignType] = useState<string>(resolvedType);
+  const [campaignId, setCampaignId] = useState<string>(resolvedCampaignId);
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
+  const [prevInitialType, setPrevInitialType] = useState(resolvedType);
+  if (resolvedType !== prevInitialType) {
+    setPrevInitialType(resolvedType);
+    setCampaignType(resolvedType);
+    setCampaignId(resolvedCampaignId);
+  }
 
   // ── Report + history ─────────────────────────────────────────────────────────
   const [histState, dispatch] = useReducer(historyReducer, {
@@ -300,6 +326,7 @@ export function TimelineWorkspace({
     if (!report) return;
     await copyReportToClipboard(report);
     setCopied(true);
+    toast.success("Timeline copied to clipboard");
     setTimeout(() => setCopied(false), 2000);
   }
 
@@ -324,51 +351,26 @@ export function TimelineWorkspace({
   return (
     <div className="flex flex-col gap-6">
 
-      {/* ── Filters ─────────────────────────────────────────────────────── */}
+      {/* ── Filters (campaign type is selected in the sidebar) ───────────── */}
       <div className="rounded-lg border border-border bg-card overflow-hidden">
-
-        {/* Section 1 – Campaign Selection */}
-        <div className="px-6 py-5">
-          <Field label="Campaign Type">
-            <div className="flex flex-wrap gap-2 mt-0.5">
-              {campaignTypes.length === 0 && (
-                <span className="text-sm text-muted-foreground">
-                  No campaigns yet.
-                </span>
-              )}
-              {campaignTypes.map((t) => (
-                <button
-                  key={t}
-                  onClick={() => {
-                    setCampaignType(t);
-                    setCampaignId("");
-                  }}
-                  className={filterButtonVariants({ active: t === campaignType })}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          </Field>
-        </div>
-
-        {/* Divider */}
-        <div className="border-t border-border" />
-
-        {/* Section 2 – Timeline Generation */}
         <div className="px-6 py-5">
           {/* Use padding on each control (not flex gap) so spacing survives full page reloads */}
           <div className="flex flex-wrap items-end">
+            {campaignTypes.length === 0 && (
+              <p className="mb-3 w-full text-sm text-muted-foreground">
+                No campaigns yet.
+              </p>
+            )}
 
-            {/* Campaign (specific or all) */}
+            {/* Campaign for the sidebar type (no "All campaigns" aggregate) */}
             <div className="w-64 shrink-0 pr-6">
               <Field label="Campaign">
                 <select
                   value={campaignId}
                   onChange={(e) => setCampaignId(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 transition-colors"
+                  disabled={campaignsForType.length === 0}
+                  className="h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 transition-colors disabled:opacity-50"
                 >
-                  <option value="">All campaigns</option>
                   {campaignsForType.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -426,17 +428,14 @@ export function TimelineWorkspace({
 
       </div>
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && <InlineAlert variant="error">{error}</InlineAlert>}
 
       {/* ── Empty state ───────────────────────────────────────────────────── */}
       {!report && !error && (
-        <div className="rounded-lg border border-border bg-card p-10 text-center">
-          <p className="text-sm font-semibold text-foreground">No timeline generated yet.</p>
-          <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-            Choose a campaign type, optional campaign and date range, then click
-            Generate Timeline to build a live in-market report.
-          </p>
-        </div>
+        <EmptyState
+          title="No timeline generated yet"
+          description="Choose a campaign type, optional campaign and date range, then click Generate Timeline to build a live in-market report."
+        />
       )}
 
       {/* ── Report section ────────────────────────────────────────────────── */}

@@ -1,5 +1,4 @@
 import {
-  PACING_BAR_COLORS,
   PACING_ON_MAX,
   PACING_UNDER_MAX,
 } from "@/lib/pacing/status";
@@ -8,15 +7,15 @@ export function PacingLegend() {
   const items = [
     {
       label: `Under Pace (<${PACING_UNDER_MAX}%)`,
-      color: PACING_BAR_COLORS.under,
+      swatch: "bg-status-under",
     },
     {
       label: `On Pace (${PACING_UNDER_MAX}% – ${PACING_ON_MAX}%)`,
-      color: PACING_BAR_COLORS.on,
+      swatch: "bg-status-on",
     },
     {
       label: `Over Pace (>${PACING_ON_MAX}%)`,
-      color: PACING_BAR_COLORS.over,
+      swatch: "bg-status-over",
     },
   ];
 
@@ -25,8 +24,7 @@ export function PacingLegend() {
       {items.map((item) => (
         <span key={item.label} className="inline-flex items-center gap-2">
           <span
-            className="inline-block h-1 w-8 rounded-full"
-            style={{ backgroundColor: item.color }}
+            className={`inline-block h-1.5 w-8 rounded-full ${item.swatch}`}
             aria-hidden
           />
           {item.label}

@@ -42,6 +42,11 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --color-status-under: var(--status-under);
+  --color-status-on: var(--status-on);
+  --color-status-over: var(--status-over);
+  --color-status-pending: var(--status-pending);
+  --color-status-not-live: var(--status-not-live);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -86,6 +91,12 @@
   --sidebar-accent-foreground: #191c1e;
   --sidebar-border: #c6c6cd;
   --sidebar-ring: #8b0000;
+  /* Semantic status — pacing + pending affordances */
+  --status-under: #c45c5c;
+  --status-on: #3d8f6a;
+  --status-over: #4a7ab5;
+  --status-pending: color-mix(in srgb, var(--primary) 12%, white);
+  --status-not-live: #c6c6cd;
 }
 
 .dark {
@@ -122,6 +133,11 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+  --status-under: oklch(0.65 0.14 25);
+  --status-on: oklch(0.68 0.12 160);
+  --status-over: oklch(0.68 0.1 250);
+  --status-pending: oklch(0.35 0.04 25);
+  --status-not-live: oklch(0.4 0 0);
 }
 
 @layer base {

@@ -45,8 +45,8 @@ export const PACING_RECOMMENDED_COLUMNS: PacingColumnKey[] = [
 
 export type PacingColumnKey = keyof typeof PACING_COLUMN_ALIASES;
 
-/** Required tactic worksheets in the pacing workbook. */
-export const PACING_REQUIRED_WORKSHEETS = [
+/** Required pacing tactics (internal names). */
+export const PACING_REQUIRED_TACTICS = [
   "Display",
   "Demand Gen",
   "Social",
@@ -54,11 +54,39 @@ export const PACING_REQUIRED_WORKSHEETS = [
 ] as const;
 
 /**
- * ITTT July pacing spreadsheet (from shared URL).
- * Override with PACING_SPREADSHEET_ID in .env.local if needed.
+ * Worksheet tab names that satisfy each required tactic.
+ * The first name that exists in the workbook is used.
+ */
+export const PACING_WORKSHEET_NAMES_BY_TACTIC: Record<
+  (typeof PACING_REQUIRED_TACTICS)[number],
+  readonly string[]
+> = {
+  Display: ["Display"],
+  "Demand Gen": ["Demand Gen", "DemandGen"],
+  Social: ["Social"],
+  YouTube: ["YouTube"],
+};
+
+/** @deprecated Prefer PACING_REQUIRED_TACTICS — kept for report labels. */
+export const PACING_REQUIRED_WORKSHEETS = PACING_REQUIRED_TACTICS;
+
+export function resolveWorksheetForTactic(
+  tacticName: string,
+  availableSheets: readonly string[]
+): string | null {
+  const candidates =
+    PACING_WORKSHEET_NAMES_BY_TACTIC[
+      tacticName as (typeof PACING_REQUIRED_TACTICS)[number]
+    ] ?? [tacticName];
+  return candidates.find((sheet) => availableSheets.includes(sheet)) ?? null;
+}
+
+/**
+ * Production pacing spreadsheet (Tier-2 pacing report).
+ * Override with PACING_SPREADSHEET_ID in .env.local / Vercel if needed.
  */
 export const PACING_SPREADSHEET_ID_DEFAULT =
-  "1h0GVJkjMBWnLnNBauBU9TlUPpQReGr_gc6TRqmbvPZA";
+  "1RH8xUqLQCZzxJy7A-PtFfRzXKB3x7E98wIo2i7KOIGk";
 
 export function getPacingSpreadsheetId(): string | null {
   const fromEnv = process.env.PACING_SPREADSHEET_ID?.trim();

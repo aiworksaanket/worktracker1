@@ -75,6 +75,7 @@ export const ITTT_TACTIC_WORKSHEET_PATTERNS: Record<string, readonly string[]> =
 export const PACING_SHEET_TACTICS: Record<string, string> = {
   Display: "Display",
   "Demand Gen": "Demand Gen",
+  DemandGen: "Demand Gen",
   Social: "Social",
   YouTube: "YouTube",
 };

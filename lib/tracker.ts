@@ -5,28 +5,37 @@ import { createClient } from "@/lib/supabase/server";
 /**
  * Resolves which campaign the Tracker entry route should open.
  *
- * 1. Prefer the latest campaign that has generated tracker items so that
- *    creating an empty campaign never hijacks the Tracker nav link.
- * 2. Fall back to the most recently created campaign.
- * 3. Return null when no campaigns exist (caller redirects to Campaign Builder).
+ * Matches sidebar Tracker order: first active campaign type (by created_at)
+ * that has a campaign, then that type's latest campaign. Falls back to the
+ * most recently created campaign, or null when none exist.
  */
 export async function resolveLatestTrackerCampaign(): Promise<string | null> {
   const supabase = await createClient();
 
-  const [{ data: latestItemRow }, { data: latestCampaign }] = await Promise.all([
-    supabase
-      .from("campaign_tracker_items")
-      .select("campaign_id")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-    supabase
-      .from("campaigns")
-      .select("id")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-  ]);
+  const [{ data: activeCampaignTypes }, { data: allCampaigns }] =
+    await Promise.all([
+      supabase
+        .from("campaign_types")
+        .select("name")
+        .eq("active", true)
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("campaigns")
+        .select("id, campaign_type")
+        .order("created_at", { ascending: false }),
+    ]);
 
-  return latestItemRow?.campaign_id ?? latestCampaign?.id ?? null;
+  const latestCampaignByType = new Map<string, string>();
+  for (const c of allCampaigns ?? []) {
+    if (!latestCampaignByType.has(c.campaign_type)) {
+      latestCampaignByType.set(c.campaign_type, c.id);
+    }
+  }
+
+  for (const type of activeCampaignTypes ?? []) {
+    const campaignId = latestCampaignByType.get(type.name);
+    if (campaignId) return campaignId;
+  }
+
+  return allCampaigns?.[0]?.id ?? null;
 }

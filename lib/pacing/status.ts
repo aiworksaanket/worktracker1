@@ -24,12 +24,23 @@ export function isPacingEligible(
   return row.isActive && row.isLive;
 }
 
-/** Bar fill colors — only used for pacing progress bars. */
+/**
+ * Bar fill colors — CSS variables from the design system.
+ * Prefer Tailwind `bg-status-*` classes in components when possible.
+ */
 export const PACING_BAR_COLORS: Record<PacingStatus, string> = {
-  under: "#FCA5A5",
-  on: "#86EFAC",
-  over: "#93C5FD",
-  not_live: "#D1D5DB",
+  under: "var(--status-under)",
+  on: "var(--status-on)",
+  over: "var(--status-over)",
+  not_live: "var(--status-not-live)",
+};
+
+/** Tailwind-friendly background classes for status badges. */
+export const PACING_STATUS_BADGE_CLASS: Record<PacingStatus, string> = {
+  under: "bg-status-under/20 text-foreground",
+  on: "bg-status-on/20 text-foreground",
+  over: "bg-status-over/20 text-foreground",
+  not_live: "bg-muted text-muted-foreground",
 };
 
 export function pacingStatusLabel(status: PacingStatus): string {

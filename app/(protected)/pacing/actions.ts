@@ -4,6 +4,7 @@ import { unstable_noStore as noStore } from "next/cache";
 
 import { requireAdmin } from "@/lib/auth";
 import { loadPacingOverview } from "@/lib/pacing/load-overview";
+import { loadPacingTacticDetail } from "@/lib/pacing/load-tactic-detail";
 import { syncPacingFromGoogleSheets } from "@/lib/pacing-sync/run-sync";
 import {
   getPacingConfigSummary,
@@ -13,7 +14,7 @@ import {
 import { validatePacingGoogleSheetConnection } from "@/lib/pacing-sync/validate-connection";
 import type { PacingConnectionValidationReport } from "@/lib/pacing-sync/validate-connection";
 import { createClient } from "@/lib/supabase/server";
-import type { PacingOverviewData } from "@/lib/pacing/types";
+import type { PacingOverviewData, PacingTacticDetailData } from "@/lib/pacing/types";
 
 export type SyncPacingViewResult =
   | { ok: true; rowsUpserted: number; rowsDeactivated: number; warnings: string[] }
@@ -29,6 +30,15 @@ export async function getPacingOverview(
   noStore();
   const supabase = await createClient();
   return await loadPacingOverview(supabase, viewSlug);
+}
+
+export async function getPacingTacticDetail(
+  viewSlug: string,
+  tacticName: string
+): Promise<PacingTacticDetailData | null> {
+  noStore();
+  const supabase = await createClient();
+  return await loadPacingTacticDetail(supabase, viewSlug, tacticName);
 }
 
 export async function syncPacingView(

@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 
 import {
   renameCampaignType,
@@ -11,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { OverflowMenu } from "@/components/ui/overflow-menu";
 import {
   Dialog,
   DialogContent,
@@ -23,10 +25,6 @@ import {
 /**
  * Admin-only management controls for a single campaign type folder:
  * rename (Edit), activate/deactivate, and delete type.
- *
- * All mutations go through Server Actions that re-verify admin authorization.
- * This component is only rendered for admins; it is a UX layer, not the
- * security boundary.
  */
 export function CampaignTypeRowActions({
   id,
@@ -61,6 +59,7 @@ export function CampaignTypeRowActions({
         return;
       }
       setRenameOpen(false);
+      toast.success("Campaign type renamed");
       router.refresh();
     });
   }
@@ -71,8 +70,10 @@ export function CampaignTypeRowActions({
       const result = await setCampaignTypeActive(id, !active);
       if (!result.ok) {
         setRowError(result.error);
+        toast.error(result.error);
         return;
       }
+      toast.success(active ? "Campaign type deactivated" : "Campaign type reactivated");
       router.refresh();
     });
   }
@@ -84,9 +85,11 @@ export function CampaignTypeRowActions({
       if (!result.ok) {
         setDeleteOpen(false);
         setRowError(result.error);
+        toast.error("Couldn’t delete campaign type");
         return;
       }
       setDeleteOpen(false);
+      toast.success("Campaign type deleted");
       router.refresh();
     });
   }
@@ -98,36 +101,34 @@ export function CampaignTypeRowActions({
 
   return (
     <div className="flex flex-col items-end gap-1">
-      <div className="flex items-center gap-2">
-        <Button
-          variant="outline"
-          onClick={() => {
-            setRenameValue(name);
-            setRenameError(null);
-            setRenameOpen(true);
-          }}
-          disabled={isPending}
-        >
-          Edit
-        </Button>
-        <Button
-          variant="outline"
-          onClick={handleToggleActive}
-          disabled={isPending}
-        >
-          {active ? "Deactivate" : "Reactivate"}
-        </Button>
-        <Button
-          variant="outline"
-          onClick={() => {
-            setRowError(null);
-            setDeleteOpen(true);
-          }}
-          disabled={isPending}
-        >
-          Delete Type
-        </Button>
-      </div>
+      <OverflowMenu
+        label={`Actions for ${name}`}
+        items={[
+          {
+            label: "Edit",
+            disabled: isPending,
+            onSelect: () => {
+              setRenameValue(name);
+              setRenameError(null);
+              setRenameOpen(true);
+            },
+          },
+          {
+            label: active ? "Deactivate" : "Reactivate",
+            disabled: isPending,
+            onSelect: handleToggleActive,
+          },
+          {
+            label: "Delete Type",
+            destructive: true,
+            disabled: isPending,
+            onSelect: () => {
+              setRowError(null);
+              setDeleteOpen(true);
+            },
+          },
+        ]}
+      />
 
       {rowError && <p className="text-xs text-destructive">{rowError}</p>}
 
@@ -141,7 +142,6 @@ export function CampaignTypeRowActions({
         onCancel={() => setDeleteOpen(false)}
       />
 
-      {/* Rename (Edit) dialog */}
       <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>

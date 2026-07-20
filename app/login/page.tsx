@@ -111,17 +111,16 @@ export default async function LoginPage() {
           color: "rgba(110,110,110,0.08)",
         }}
       >
-        WorkTracker
+        Work Tracker
       </p>
 
-      {/* Left decorative blocks */}
+      {/* Left decorative blocks — desktop only, low opacity */}
       <div
-        className="pointer-events-none absolute top-1/2 hidden -translate-y-1/2 md:left-[5%] md:grid lg:left-[8%] max-lg:scale-[0.82]"
+        className="pointer-events-none absolute top-1/2 hidden -translate-y-1/2 opacity-20 lg:left-[8%] lg:grid"
         aria-hidden="true"
         style={{
           gridTemplateColumns: "126px 126px",
           gap: "12px",
-          opacity: 0.42,
         }}
       >
         {leftBlocks.flat().map((label) => (
@@ -129,14 +128,13 @@ export default async function LoginPage() {
         ))}
       </div>
 
-      {/* Right decorative blocks */}
+      {/* Right decorative blocks — desktop only, low opacity */}
       <div
-        className="pointer-events-none absolute top-1/2 hidden -translate-y-1/2 md:right-[5%] md:grid lg:right-[8%] max-lg:scale-[0.82]"
+        className="pointer-events-none absolute top-1/2 hidden -translate-y-1/2 opacity-20 lg:right-[8%] lg:grid"
         aria-hidden="true"
         style={{
           gridTemplateColumns: "126px 126px",
           gap: "12px",
-          opacity: 0.42,
         }}
       >
         {rightBlocks.flat().map((label, index) => (

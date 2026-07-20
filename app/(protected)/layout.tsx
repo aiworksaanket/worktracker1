@@ -1,8 +1,11 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 
 import { getSessionProfile } from "@/lib/auth";
+import { loadSidebarNavData } from "@/lib/nav/sidebar-data";
 import { AppSidebar } from "@/components/app-sidebar";
 import { PageTransition } from "@/components/page-transition";
+import { Toaster } from "@/components/ui/toaster";
 
 /**
  * Protected layout for all authenticated app routes.
@@ -26,13 +29,21 @@ export default async function ProtectedLayout({
   }
 
   const { profile } = session;
+  const nav = await loadSidebarNavData();
 
   return (
     <div className="flex h-screen overflow-hidden bg-background">
-      <AppSidebar profile={profile} />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+      <Suspense
+        fallback={
+          <aside className="hidden h-full w-60 shrink-0 border-r border-border bg-card md:block" />
+        }
+      >
+        <AppSidebar profile={profile} nav={nav} />
+      </Suspense>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto pt-14 md:pt-0">
         <PageTransition>{children}</PageTransition>
       </div>
+      <Toaster />
     </div>
   );
 }

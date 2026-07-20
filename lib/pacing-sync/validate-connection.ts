@@ -7,7 +7,8 @@ import {
   PACING_COLUMN_ALIASES,
   PACING_RECOMMENDED_COLUMNS,
   PACING_REQUIRED_COLUMNS,
-  PACING_REQUIRED_WORKSHEETS,
+  PACING_REQUIRED_TACTICS,
+  resolveWorksheetForTactic,
   type PacingColumnKey,
 } from "@/lib/pacing-sync/config";
 import { getGoogleSheetsClient } from "@/lib/pacing-sync/google-auth";
@@ -82,23 +83,24 @@ export async function validatePacingGoogleSheetConnection(): Promise<PacingConne
       ?.map((s) => s.properties?.title)
       .filter((t): t is string => Boolean(t)) ?? [];
 
-  const missingWorksheets = PACING_REQUIRED_WORKSHEETS.filter(
-    (name) => !detectedWorksheets.includes(name)
+  const missingWorksheets = PACING_REQUIRED_TACTICS.filter(
+    (tactic) => !resolveWorksheetForTactic(tactic, detectedWorksheets)
   );
 
   if (missingWorksheets.length > 0) {
     errors.push(
-      `Missing required worksheet(s): ${missingWorksheets.join(", ")}`
+      `Missing required worksheet(s) for tactic(s): ${missingWorksheets.join(", ")}`
     );
   }
 
   const worksheetReports: WorksheetValidationReport[] = [];
 
-  for (const sheetName of PACING_REQUIRED_WORKSHEETS) {
-    const exists = detectedWorksheets.includes(sheetName);
+  for (const tacticName of PACING_REQUIRED_TACTICS) {
+    const sheetName = resolveWorksheetForTactic(tacticName, detectedWorksheets);
+    const exists = Boolean(sheetName);
     if (!exists) {
       worksheetReports.push({
-        sheetName,
+        sheetName: tacticName,
         exists: false,
         headerRowNumber: 0,
         headerRow: [],
@@ -157,7 +159,7 @@ export async function validatePacingGoogleSheetConnection(): Promise<PacingConne
     );
 
     worksheetReports.push({
-      sheetName,
+      sheetName: `${tacticName} (${sheetName})`,
       exists: true,
       headerRowNumber,
       headerRow,
@@ -173,7 +175,7 @@ export async function validatePacingGoogleSheetConnection(): Promise<PacingConne
     spreadsheetId,
     spreadsheetTitle,
     spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`,
-    requiredWorksheets: PACING_REQUIRED_WORKSHEETS,
+    requiredWorksheets: [...PACING_REQUIRED_TACTICS],
     detectedWorksheets,
     missingWorksheets,
     worksheets: worksheetReports,

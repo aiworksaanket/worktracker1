@@ -42,7 +42,7 @@ export function GoLiveDateEditorPanel({
 }: GoLiveDateEditorPanelProps) {
   return (
     <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
-      <Label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+      <Label className="text-xs font-semibold tracking-wide text-muted-foreground">
         Go Live Date
       </Label>
       <div className="flex flex-wrap items-center gap-2">

@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { PageHeader } from "@/components/page-header";
 import { TimelineWorkspace, type TimelineCampaignOption } from "@/components/timeline-workspace";
 import type { Campaign, CampaignType } from "@/types/database";
 
@@ -12,8 +13,15 @@ import type { Campaign, CampaignType } from "@/types/database";
  * This server component only loads the filter options (campaign types and
  * their campaigns). The actual report is generated on demand via a server
  * action when the user clicks "Generate Timeline".
+ *
+ * Campaign type selection lives in the app sidebar (`?type=`).
  */
-export default async function TimelinePage() {
+export default async function TimelinePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ type?: string }>;
+}) {
+  const { type: typeParam } = await searchParams;
   const supabase = await createClient();
 
   const [
@@ -65,6 +73,14 @@ export default async function TimelinePage() {
       .sort(),
   ];
 
+  const initialCampaignType =
+    typeParam && typeNames.includes(typeParam) ? typeParam : typeNames[0];
+
+  // Latest campaign for the sidebar type (same resolution as Tracker nav).
+  const initialCampaignId =
+    campaignOptions.find((c) => c.campaignType === initialCampaignType)?.id ??
+    "";
+
   // Library data from DB — used by the validation engine.
   const validLanguages = (languages ?? []).map((l) => l.code);
   const validNameplates = (nameplates ?? []).map((n) => n.name);
@@ -72,18 +88,17 @@ export default async function TimelinePage() {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* ── Sticky top bar ───────────────────────────────────────────────── */}
-      <header className="sticky top-0 z-10 h-16 border-b border-border bg-card/80 backdrop-blur-md flex items-center px-8">
-        <h2 className="text-lg font-bold text-foreground">Campaign Timeline</h2>
-      </header>
+      <PageHeader title="Campaign Timeline" />
 
-      <main className="mx-auto max-w-[1100px] px-8 py-8 flex flex-col gap-8">
+      <main className="mx-auto flex max-w-[1100px] flex-col gap-6 px-8 py-6">
         <TimelineWorkspace
           campaignTypes={typeNames}
           campaigns={campaignOptions}
           validLanguages={validLanguages}
           validNameplates={validNameplates}
           validRegions={validRegions}
+          initialCampaignType={initialCampaignType}
+          initialCampaignId={initialCampaignId}
         />
       </main>
     </div>

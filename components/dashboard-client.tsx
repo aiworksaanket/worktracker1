@@ -1,10 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
-import { filterButtonVariants } from "@/components/ui/button";
 import type { PacingDashboardCardData } from "@/lib/pacing/dashboard-summary";
 import {
   OVERALL,
@@ -22,6 +21,8 @@ import {
   DonutChart,
   type DonutSegment,
 } from "@/components/dashboard-charts";
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
 import { PendingCreativeRequirements } from "@/components/pending-creative-requirements";
 import type {
   PendingCreativeDetail,
@@ -37,6 +38,8 @@ type Props = {
   tacticOrder: string[];
   regionOrder: string[];
   pacingSummaries: PacingDashboardCardData[];
+  /** Scope from URL (?type=) — OVERALL when absent / invalid. */
+  initialScope?: string;
 };
 
 // Donut / legend — red = completed (Live), grey = pending workload.
@@ -55,8 +58,12 @@ export function DashboardClient({
   tacticOrder,
   regionOrder,
   pacingSummaries,
+  initialScope = OVERALL,
 }: Props) {
-  const [scope, setScope] = useState<string>(OVERALL);
+  const scope =
+    initialScope === OVERALL || types.includes(initialScope)
+      ? initialScope
+      : OVERALL;
 
   const scoped = useMemo(() => filterItems(items, scope), [items, scope]);
   const overall = useMemo(() => calculateOverallStats(scoped), [scoped]);
@@ -75,11 +82,6 @@ export function DashboardClient({
     { label: "Approvals", value: overall.approval, color: COLOR_APPROVAL },
   ];
 
-  const pills = [
-    { key: OVERALL, label: "All Campaigns (Overall)" },
-    ...types.map((t) => ({ key: t, label: t })),
-  ];
-
   const isOverall = scope === OVERALL;
 
   const overallProgressPanel = (
@@ -93,36 +95,23 @@ export function DashboardClient({
         isOverall && "h-full"
       )}
     >
-      {/* ── Sticky page header (matches Tracker / Timeline / Campaign Builder) */}
-      <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center border-b border-border bg-card/80 px-8 backdrop-blur-md">
-        <h2 className="text-lg font-bold text-foreground">Dashboard</h2>
-      </header>
-
-      <div className="shrink-0 bg-background px-8 pb-1 pt-4">
-        <div className="flex flex-wrap gap-2">
-          {pills.map((p) => (
-            <button
-              key={p.key}
-              onClick={() => setScope(p.key)}
-              className={cn(filterButtonVariants({ active: scope === p.key }))}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageHeader title="Dashboard" />
 
       <div
         className={cn(
-          "mx-auto flex w-full max-w-[1440px] flex-1 min-h-0 flex-col p-3 lg:p-4",
+          "mx-auto flex w-full max-w-[1440px] flex-1 min-h-0 flex-col gap-3 px-8 py-4 lg:gap-4",
           isOverall && "overflow-hidden"
         )}
       >
       {overall.total === 0 ? (
-        <div className="rounded-xl border border-border bg-card p-12 text-center text-sm text-muted-foreground">
-          No tracker data for{" "}
-          {scope === OVERALL ? "active campaigns" : <strong>{scope}</strong>} yet.
-        </div>
+        <EmptyState
+          title={
+            scope === OVERALL
+              ? "No tracker data yet"
+              : `No tracker data for ${scope}`
+          }
+          description="Generate campaign structure and move creatives to Live in Tracker to populate this dashboard."
+        />
       ) : (
         <div
           className={cn(
@@ -202,7 +191,7 @@ export function DashboardClient({
 
 function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+    <span className="text-xs font-semibold tracking-wide text-muted-foreground">
       {children}
     </span>
   );
@@ -224,10 +213,10 @@ const DASHBOARD_CARD =
   "overflow-hidden rounded-lg border border-border bg-card shadow-sm";
 
 const DASHBOARD_GRID =
-  "flex min-h-0 flex-col gap-1.5 md:h-full md:overflow-hidden md:gap-1.5";
+  "flex min-h-0 flex-col gap-3 md:h-full md:overflow-hidden md:gap-4";
 
 const DASHBOARD_ROW =
-  "grid shrink-0 grid-cols-1 gap-1 md:min-h-0 md:flex-1 md:grid-cols-3 md:gap-1.5 md:items-stretch";
+  "grid shrink-0 grid-cols-1 gap-3 md:min-h-0 md:flex-1 md:grid-cols-3 md:gap-4 md:items-stretch";
 
 /** Campaign Pacing row — shares bottom 50% of the dashboard grid. */
 const DASHBOARD_CELL_PACING =
@@ -235,7 +224,7 @@ const DASHBOARD_CELL_PACING =
 
 /** Campaign scope: one row of summary cards above pending creatives. */
 const DASHBOARD_GRID_CAMPAIGN =
-  "grid shrink-0 grid-cols-1 gap-1 md:grid-cols-3 md:gap-1.5 md:items-stretch";
+  "grid shrink-0 grid-cols-1 gap-3 md:grid-cols-3 md:gap-4 md:items-stretch";
 
 function OverallProgressPanel({
   overall,
@@ -258,16 +247,18 @@ function OverallProgressPanel({
           stroke={DONUT_STROKE}
         />
       </div>
-      <div className="mt-auto shrink-0 grid grid-cols-4 divide-x divide-border overflow-hidden rounded-lg border border-border">
+      <div className="mt-auto shrink-0 grid grid-cols-4 divide-x divide-border overflow-hidden rounded-lg border border-border bg-muted/20">
         <KpiBox
           label="Total Ads"
           value={overall.total}
           pct={overall.total > 0 ? 100 : 0}
+          muted
         />
         <KpiBox
           label="Live"
           value={overall.live}
           pct={pct(overall.live, overall.total)}
+          emphasize
         />
         <KpiBox
           label="Pending"
@@ -288,20 +279,35 @@ function KpiBox({
   label,
   value,
   pct,
+  emphasize = false,
+  muted = false,
 }: {
   label: string;
   value: number;
   pct: number;
+  emphasize?: boolean;
+  muted?: boolean;
 }) {
   return (
-    <div className="flex flex-col items-center px-1 py-2 text-center">
-      <span className="text-[10px] font-bold uppercase leading-none tracking-wide text-foreground">
+    <div
+      className={cn(
+        "flex flex-col items-center px-1 py-2 text-center",
+        emphasize && "bg-primary/[0.04]"
+      )}
+    >
+      <span className="text-xs font-semibold leading-none tracking-wide text-muted-foreground">
         {label}
       </span>
-      <span className="mt-1 text-lg font-bold leading-none tabular-nums text-foreground lg:text-xl">
+      <span
+        className={cn(
+          "mt-1 font-bold leading-none tabular-nums text-foreground",
+          emphasize ? "text-xl lg:text-2xl" : "text-lg lg:text-xl",
+          muted && "text-muted-foreground"
+        )}
+      >
         {value.toLocaleString()}
       </span>
-      <span className="mt-0.5 text-[10px] tabular-nums text-muted-foreground">
+      <span className="mt-0.5 text-xs tabular-nums text-muted-foreground">
         {fmtPct1(pct)}%
       </span>
     </div>
@@ -347,7 +353,7 @@ function CompletionCard({
     >
       <SectionLabel>{title}</SectionLabel>
       <div className="mt-2 flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="grid grid-cols-[1fr_auto_1.1fr] items-center gap-2 pb-2 text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
+        <div className="grid grid-cols-[1fr_auto_1.1fr] items-center gap-2 pb-2 text-xs font-semibold tracking-wide text-muted-foreground">
           <span>{colHead}</span>
           <span className="whitespace-nowrap text-right">Live / Total</span>
           <span className="text-right">Done</span>
@@ -359,19 +365,21 @@ function CompletionCard({
               className="grid grid-cols-[1fr_auto_1.1fr] items-center gap-2 border-t border-border/60 py-1.5"
             >
               <span className="text-xs font-semibold text-foreground">{r.name}</span>
-              <span className="whitespace-nowrap text-right text-[10px] tabular-nums text-muted-foreground">
+              <span className="whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground">
                 {r.live} / {r.total}
               </span>
               <div className="flex items-center gap-1.5">
                 <MiniBar value={r.pct} />
-                <span className="w-10 text-right text-[10px] font-semibold tabular-nums text-foreground">
+                <span className="w-10 text-right text-xs font-semibold tabular-nums text-foreground">
                   {fmtPct1(r.pct)}%
                 </span>
               </div>
             </div>
           ))}
           {rows.length === 0 && (
-            <p className="py-6 text-center text-sm text-muted-foreground">No data.</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              No completion rows for this scope.
+            </p>
           )}
         </div>
       </div>
@@ -425,10 +433,18 @@ function CampaignSpendBar({ pct }: { pct: number | null }) {
           style={{ width: `${fill}%` }}
         />
       </div>
-      <div className="mt-1 flex justify-end text-[10px] font-medium text-muted-foreground">
+      <div className="mt-1 flex justify-end text-xs font-medium text-muted-foreground">
         <span>100%</span>
       </div>
     </div>
+  );
+}
+
+function PacingMetaLabel({ children }: { children: ReactNode }) {
+  return (
+    <p className="text-xs font-semibold tracking-wide text-muted-foreground">
+      {children}
+    </p>
   );
 }
 
@@ -443,37 +459,31 @@ function CampaignPacingCard({ summary }: { summary: PacingDashboardCardData }) {
 
       <div className="mt-2 flex items-baseline justify-between gap-2">
         <h3 className="text-sm font-bold text-foreground">{summary.viewLabel}</h3>
-        <span className="text-lg font-bold tabular-nums leading-none text-foreground">
+        <span className="text-xl font-bold tabular-nums leading-none text-foreground lg:text-2xl">
           {summary.campaignSpendPct !== null
             ? `${fmtPct1(summary.campaignSpendPct)}%`
             : "—"}
         </span>
       </div>
-      <p className="text-[11px] font-medium text-muted-foreground">Campaign Spend</p>
+      <p className="text-xs font-medium text-muted-foreground">Campaign Spend</p>
 
       <CampaignSpendBar pct={summary.campaignSpendPct} />
 
       <div className="mt-3 grid grid-cols-3 gap-2 text-center">
         <div>
-          <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
-            Budget
-          </p>
+          <PacingMetaLabel>Budget</PacingMetaLabel>
           <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
             {fmtCardCurrency(summary.totalBudget)}
           </p>
         </div>
         <div>
-          <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
-            Amount Spent
-          </p>
+          <PacingMetaLabel>Amount Spent</PacingMetaLabel>
           <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
             {fmtCardCurrency(summary.amountSpent)}
           </p>
         </div>
         <div>
-          <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
-            Campaigns
-          </p>
+          <PacingMetaLabel>Campaigns</PacingMetaLabel>
           <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
             {summary.campaignCount}
           </p>
@@ -482,41 +492,35 @@ function CampaignPacingCard({ summary }: { summary: PacingDashboardCardData }) {
 
       <div className="mt-3 grid grid-cols-3 gap-2 text-center">
         <div>
-          <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
-            Under Pace
-          </p>
+          <PacingMetaLabel>Under Pace</PacingMetaLabel>
           <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
             {summary.underCount}{" "}
-            <span className="text-[10px] font-medium text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground">
               ({fmtPct1(pacingBucketPct(summary.underCount))}%)
             </span>
           </p>
         </div>
         <div>
-          <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
-            On Pace
-          </p>
+          <PacingMetaLabel>On Pace</PacingMetaLabel>
           <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
             {summary.onCount}{" "}
-            <span className="text-[10px] font-medium text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground">
               ({fmtPct1(pacingBucketPct(summary.onCount))}%)
             </span>
           </p>
         </div>
         <div>
-          <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
-            Over Pace
-          </p>
+          <PacingMetaLabel>Over Pace</PacingMetaLabel>
           <p className="mt-0.5 text-sm font-bold tabular-nums text-foreground">
             {summary.overCount}{" "}
-            <span className="text-[10px] font-medium text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground">
               ({fmtPct1(pacingBucketPct(summary.overCount))}%)
             </span>
           </p>
         </div>
       </div>
 
-      <div className="mt-auto flex items-center justify-between border-t border-border pt-2 text-[11px] text-muted-foreground">
+      <div className="mt-auto flex items-center justify-between border-t border-border pt-2 text-xs text-muted-foreground">
         <span>As of {fmtLastUpdated(summary.lastSyncAt)}</span>
         <Link
           href={`/pacing/${summary.viewSlug}`}

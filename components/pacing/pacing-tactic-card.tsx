@@ -30,7 +30,7 @@ export function PacingTacticCard({ tactic, viewSlug, className }: Props) {
         </span>
       </div>
 
-      <div className="mb-1 grid grid-cols-[4.5rem_1fr_3.5rem] gap-x-3 gap-y-0.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+      <div className="mb-1 grid grid-cols-[4.5rem_1fr_3.5rem] gap-x-3 gap-y-0.5 text-xs font-semibold tracking-wide text-muted-foreground">
         <span>Region</span>
         <span className="col-span-2 text-right">Pacing (%)</span>
       </div>

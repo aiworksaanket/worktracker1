@@ -12,14 +12,19 @@ import {
 } from "@dnd-kit/core";
 import type { PostgrestError } from "@supabase/supabase-js";
 
+import { toast } from "sonner";
+
 import { createClient } from "@/lib/supabase/client";
 import { campaignTodayKey, formatGoLiveDateChip } from "@/lib/go-live-date";
+import { setNavigationGuard } from "@/lib/navigation-guard";
 import { cn } from "@/lib/utils";
 import {
   GoLiveDateChangeButton,
   GoLiveDateEditorPanel,
 } from "@/components/go-live-date-editor-bar";
-import { LanguageChip } from "@/components/language-chip";
+import { EmptyState } from "@/components/empty-state";
+import { InlineAlert } from "@/components/inline-alert";
+import { PageHeader } from "@/components/page-header";
 import { Button, filterButtonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -183,6 +188,18 @@ function formatPostgrestError(error: PostgrestError): string {
     .join(" · ");
 }
 
+/** User-facing save error — keep Postgrest detail in the console only. */
+function humanizeSaveError(error: PostgrestError): string {
+  const msg = error.message?.toLowerCase() ?? "";
+  if (msg.includes("network") || msg.includes("fetch")) {
+    return "Network error — check your connection and try again.";
+  }
+  if (msg.includes("permission") || msg.includes("policy") || error.code === "42501") {
+    return "You don’t have permission to update these items.";
+  }
+  return "Couldn’t save some changes. Please try again.";
+}
+
 // ---------------------------------------------------------------------------
 // Sub-components (DnD)
 // ---------------------------------------------------------------------------
@@ -239,10 +256,10 @@ function DraggableChip({
           onToggleSelect?.(itemId);
         }}
         className={cn(
-          "inline-flex items-center rounded bg-muted font-bold text-muted-foreground transition-colors",
+          "inline-flex items-center rounded border border-transparent bg-muted font-bold text-muted-foreground transition-[color,background-color,box-shadow,border-color] duration-150 hover:border-border hover:bg-accent hover:text-foreground",
           compact ? "px-3 py-1.5 text-[11px]" : "px-4 py-2 text-xs",
           dateEditMode && goLiveDate && (compact ? "px-3.5" : "px-4.5"),
-          isSelected && "ring-2 ring-primary bg-primary/10 text-foreground"
+          isSelected && "border-primary/40 bg-primary/10 text-foreground ring-2 ring-primary"
         )}
       >
         <ChipLabel code={code} goLiveDate={goLiveDate} dateEditMode={dateEditMode} />
@@ -262,9 +279,10 @@ function DraggableChip({
     >
       <span
         className={cn(
-          "inline-flex items-center rounded bg-muted font-bold text-muted-foreground",
+          "inline-flex items-center rounded border border-transparent bg-muted font-bold text-muted-foreground transition-[color,background-color,box-shadow,border-color] duration-150 hover:border-border hover:bg-accent hover:text-foreground",
           compact ? "px-3 py-1.5 text-[11px]" : "px-4 py-2 text-xs",
-          dateEditMode && goLiveDate && (compact ? "px-3.5" : "px-4.5")
+          dateEditMode && goLiveDate && (compact ? "px-3.5" : "px-4.5"),
+          isDragging && "border-primary/30 bg-primary/10 text-foreground shadow-sm"
         )}
       >
         <ChipLabel code={code} goLiveDate={goLiveDate} dateEditMode={dateEditMode} />
@@ -462,14 +480,16 @@ function DroppableColumn({
     <div
       ref={setNodeRef}
       className={cn(
-        "flex flex-col gap-3 rounded-lg p-3 transition-colors",
-        isOver && !dateEditActive && "bg-muted/60 ring-2 ring-primary ring-offset-2"
+        "flex flex-col gap-3 rounded-lg border border-border bg-card/60 p-3 shadow-sm transition-[background-color,box-shadow,border-color] duration-150",
+        isOver &&
+          !dateEditActive &&
+          "border-primary/40 bg-primary/[0.04] shadow-md ring-2 ring-primary/30 ring-offset-2 ring-offset-background"
       )}
     >
-      <div className="flex flex-col gap-3">
+      <div className="sticky top-[4.5rem] z-[1] -mx-1 flex flex-col gap-3 bg-card/95 px-1 pb-1 backdrop-blur-sm">
         <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border">
           <h2 className="text-base font-bold leading-none text-foreground">{label}</h2>
-          <span className="rounded bg-muted px-2 py-0.5 text-[11px] font-bold leading-none text-muted-foreground">
+          <span className="rounded bg-muted px-2 py-0.5 text-xs font-bold leading-none text-muted-foreground">
             {count} items
           </span>
           {showGoLiveEditor &&
@@ -497,15 +517,13 @@ function DroppableColumn({
           )}
       </div>
       {groups.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-          {emptyMessage}
-        </div>
+        <EmptyState compact title={emptyMessage} description="Drag language chips here to update status." />
       ) : (
         <div className="flex flex-col gap-4">
           {groupByAudience(groups).map(({ audience, items }) => (
             <div key={audience ?? "__none__"} className="flex flex-col gap-2">
               {audience && (
-                <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground px-1">
+                <p className="px-1 text-xs font-semibold tracking-wide text-muted-foreground">
                   {audience}
                 </p>
               )}
@@ -573,10 +591,10 @@ function ReadOnlyColumn({
 }) {
   const count = groups.reduce((sum, g) => sum + g.languages.length, 0);
   return (
-    <div className="flex flex-col gap-3 rounded-lg p-3">
+    <div className="flex flex-col gap-3 rounded-lg border border-border bg-card/60 p-3 shadow-sm">
       <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border">
         <h2 className="text-base font-bold leading-none text-foreground">{label}</h2>
-        <span className="rounded bg-muted px-2 py-0.5 text-[11px] font-bold leading-none text-muted-foreground">
+        <span className="rounded bg-muted px-2 py-0.5 text-xs font-bold leading-none text-muted-foreground">
           {count} items
         </span>
       </div>
@@ -717,7 +735,7 @@ export function TrackerWorkspace({
   allTrackerItems,
   nameplateNames,
   languageCodes,
-  campaignTypeName,
+  campaignTypeName: _campaignTypeName,
   campaignTypeLinks,
   regionParents,
 }: Props) {
@@ -925,6 +943,18 @@ export function TrackerWorkspace({
     return () => window.removeEventListener("beforeunload", handler);
   }, [isDirty]);
 
+  // Sidebar (and other) navigations honor the same unsaved-changes guard.
+  useEffect(() => {
+    setNavigationGuard((href) => {
+      if (isDirty) {
+        setConfirmNavHref(href);
+        return false;
+      }
+      return true;
+    });
+    return () => setNavigationGuard(null);
+  }, [isDirty]);
+
   // ── Handlers ──────────────────────────────────────────────────────────────
 
   function handleNavClick(href: string) {
@@ -1080,17 +1110,22 @@ export function TrackerWorkspace({
       });
     }
     if (failed.length > 0) {
-      const detail = [
-        ...new Set(failed.map((r) => formatPostgrestError(r.error!))),
-      ].join("; ");
+      for (const f of failed) {
+        console.error("[tracker executeSave] failed update:", formatPostgrestError(f.error!));
+      }
+      const messages = [...new Set(failed.map((r) => humanizeSaveError(r.error!)))];
       setSaveError(
-        `${failed.length} item${
-          failed.length !== 1 ? "s" : ""
-        } failed to save: ${detail}`
+        `${failed.length} item${failed.length !== 1 ? "s" : ""} failed to save. ${messages.join(" ")}`
       );
+      toast.error("Some changes couldn’t be saved");
     }
     setIsSaving(false);
-    if (succeeded.length > 0) router.refresh();
+    if (succeeded.length > 0) {
+      toast.success(
+        `Updated ${succeeded.length} item${succeeded.length !== 1 ? "s" : ""}`
+      );
+      router.refresh();
+    }
     return failed.length === 0;
   }, [statusOverrides, originalStatus, router]);
 
@@ -1163,53 +1198,41 @@ export function TrackerWorkspace({
 
   return (
     <div className="min-h-screen bg-background">
-      {/* ── Sticky top bar ───────────────────────────────────────────────── */}
-      <header className="sticky top-0 z-10 h-16 border-b border-border bg-card/80 backdrop-blur-md flex items-center justify-between px-8">
-        <h2 className="text-lg font-bold text-foreground">Tracker</h2>
-        <div className="flex items-center gap-3">
-          {!isReadOnly && isDirty && (
+      <PageHeader
+        title="Tracker"
+        actions={
+          <>
             <Button
+              variant="outline"
               size="sm"
-              onClick={() => { void executeSave(); }}
-              disabled={isSaving}
+              onClick={() => setHistoryOpen(true)}
+              className="border-border text-muted-foreground hover:text-foreground shrink-0"
             >
-              {isSaving ? "Saving\u2026" : `Update (${statusOverrides.size})`}
+              History
             </Button>
-          )}
-        </div>
-      </header>
-
-      <div className="mx-auto max-w-[1600px] px-8 py-8 flex flex-col gap-8">
-
-      {/* ── Campaign Type selector ───────────────────────────────────────── */}
-      {campaignTypeLinks.length > 1 && (
-        <div className="flex flex-col gap-3">
-          <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
-            Campaign Type
-          </span>
-          <div className="flex flex-wrap gap-2">
-            {campaignTypeLinks.map((link) => (
-              <button
-                key={link.name}
-                onClick={() => handleNavClick(link.href)}
-                className={filterButtonVariants({
-                  active: link.name === campaignTypeName,
-                })}
+            {!isReadOnly && isDirty && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  void executeSave();
+                }}
+                disabled={isSaving}
               >
-                {link.name}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+                {isSaving ? "Saving\u2026" : `Update (${statusOverrides.size})`}
+              </Button>
+            )}
+          </>
+        }
+      />
 
-      {/* ── Filters: Region + Sub-Region + Tactic ───────────────────────── */}
+      <div className="mx-auto flex max-w-[1600px] flex-col gap-4 px-8 py-5">
+
+      {/* ── Compact filter toolbar (region / tactic — campaign type is in sidebar) */}
       {topLevelItems.length > 0 && (
-        <div className="flex flex-wrap items-start justify-between gap-6">
-          <div className="flex flex-wrap items-start gap-12">
-            {/* Level 1: groups or direct leaves */}
-            <div className="flex flex-col gap-3">
-              <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+        <div className="rounded-lg border border-border bg-card p-4 shadow-sm">
+          <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-semibold tracking-wide text-muted-foreground">
                 Region
               </span>
               <div className="flex flex-wrap gap-2">
@@ -1230,10 +1253,9 @@ export function TrackerWorkspace({
               </div>
             </div>
 
-            {/* Level 2: sub-regions (only when a group is selected) */}
             {selectedGroup && subRegionsForGroup.length > 0 && (
-              <div className="flex flex-col gap-3">
-                <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-semibold tracking-wide text-muted-foreground">
                   Sub Region
                 </span>
                 <div className="flex flex-wrap gap-2">
@@ -1252,9 +1274,8 @@ export function TrackerWorkspace({
               </div>
             )}
 
-            {/* Tactic */}
-            <div className="flex flex-col gap-3">
-              <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-semibold tracking-wide text-muted-foreground">
                 Tactic
               </span>
               <div className="flex flex-wrap gap-2">
@@ -1272,67 +1293,41 @@ export function TrackerWorkspace({
               </div>
             </div>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setHistoryOpen(true)}
-            className="border-border text-muted-foreground hover:text-foreground shrink-0 self-start"
-          >
-            History
-          </Button>
         </div>
       )}
 
-      {topLevelItems.length === 0 && (
-        <div className="flex justify-end">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setHistoryOpen(true)}
-            className="border-border text-muted-foreground hover:text-foreground"
-          >
-            History
-          </Button>
-        </div>
-      )}
-
-      {/* ── Banners ──────────────────────────────────────────────────────── */}
       {isReadOnly && (
-        <div className="rounded-lg border border-border bg-muted px-4 py-2.5">
-          <p className="text-sm text-muted-foreground">
-            This campaign is{" "}
-            <span className="font-semibold capitalize">{campaignStatus}</span>.
-            The tracker is read-only.
-          </p>
-        </div>
+        <InlineAlert variant="info">
+          This campaign is{" "}
+          <span className="font-semibold capitalize">{campaignStatus}</span>.
+          The tracker is read-only.
+        </InlineAlert>
       )}
 
       {!isReadOnly && isDirty && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5">
-          <p className="text-sm text-amber-700">
-            {statusOverrides.size} unsaved change
-            {statusOverrides.size !== 1 ? "s" : ""} — click{" "}
-            <strong>Update</strong> to save.
-          </p>
-        </div>
+        <InlineAlert variant="warning">
+          {statusOverrides.size} unsaved change
+          {statusOverrides.size !== 1 ? "s" : ""} — click{" "}
+          <strong>Update</strong> to save.
+        </InlineAlert>
       )}
 
       {saveError && !pendingSwitch && (
-        <p className="text-sm text-destructive">{saveError}</p>
+        <InlineAlert variant="error">{saveError}</InlineAlert>
       )}
 
-      {/* ── No structures ────────────────────────────────────────────────── */}
       {structures.length === 0 && (
-        <p className="py-12 text-center text-sm text-muted-foreground">
-          No structures found. Add structures to begin tracking.
-        </p>
+        <EmptyState
+          title="No structures found"
+          description="Configure campaign structure in Campaign Builder, then return here to track creatives."
+        />
       )}
 
-      {/* ── No items generated ───────────────────────────────────────────── */}
       {currentStructure && filteredItems.length === 0 && (
-        <p className="py-12 text-center text-sm text-muted-foreground">
-          No items generated yet.
-        </p>
+        <EmptyState
+          title="No items generated yet"
+          description="Generate tracker items from the campaign structure to start moving languages Pending → Live."
+        />
       )}
 
       {/* ── Tracker columns ──────────────────────────────────────────────── */}

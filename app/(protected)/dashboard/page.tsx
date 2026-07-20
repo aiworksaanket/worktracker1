@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { DashboardClient } from "@/components/dashboard-client";
 import {
+  OVERALL,
   normalizeStatus,
   isPendingCreativeWork,
   type DashItem,
@@ -51,7 +52,12 @@ function easternDayKey(iso: string): string {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ type?: string }>;
+}) {
+  const { type: typeParam } = await searchParams;
   const supabase = await createClient();
 
   // ── Round 1: active campaigns + campaign types + template regions ──────────
@@ -92,6 +98,9 @@ export default async function DashboardPage() {
     ...[...typesWithCampaigns].filter((n) => !seenDbNames.has(n)).sort(),
   ];
 
+  const initialScope =
+    typeParam && types.includes(typeParam) ? typeParam : OVERALL;
+
   if (campaigns.length === 0) {
     return (
       <DashboardClient
@@ -103,6 +112,7 @@ export default async function DashboardPage() {
         tacticOrder={PREFERRED_TACTIC_ORDER}
         regionOrder={[]}
         pacingSummaries={pacingSummaries}
+        initialScope={initialScope}
       />
     );
   }
@@ -236,6 +246,7 @@ export default async function DashboardPage() {
       tacticOrder={PREFERRED_TACTIC_ORDER}
       regionOrder={regionOrder}
       pacingSummaries={pacingSummaries}
+      initialScope={initialScope}
     />
   );
 }

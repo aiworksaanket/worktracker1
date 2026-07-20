@@ -99,20 +99,26 @@ export default async function CampaignBuilderPage() {
   const hasAnything = groups.length > 0 || orphanEntries.length > 0;
 
   return (
-    <main className="mx-auto flex w-full max-w-[1100px] flex-col gap-8 px-8 pb-8 pt-6">
-      {isAdmin && (
-        <div className="flex items-center justify-end">
+    <main className="mx-auto flex w-full max-w-[1100px] flex-col gap-6 px-8 pb-8 pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold text-foreground">Campaigns</h3>
+          <p className="text-xs text-muted-foreground">
+            Organize types, configure structure, then open Tracker.
+          </p>
+        </div>
+        {isAdmin && (
           <CreateCampaignModal
             campaigns={campaigns}
             campaignTypes={campaignTypes.filter((t) => t.active)}
           />
-        </div>
-      )}
+        )}
+      </div>
 
         {/* ── Empty state ────────────────────────────────────────────────── */}
         {!hasAnything && (
-          <div className="flex flex-col items-center gap-4 rounded-lg border border-border bg-card p-10 text-center">
-            <p className="text-sm font-semibold text-foreground">No campaigns yet.</p>
+          <div className="flex flex-col items-center gap-4 rounded-lg border border-dashed border-border bg-muted/20 p-10 text-center">
+            <p className="text-sm font-semibold text-foreground">No campaigns yet</p>
             <p className="max-w-sm text-sm text-muted-foreground">
               Create a campaign type to define the template, then create a campaign to
               start tracking work.

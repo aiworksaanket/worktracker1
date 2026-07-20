@@ -11,6 +11,9 @@ import type { PacingViewSummary } from "@/lib/pacing/types";
 const KPI_CARD =
   "flex min-h-[5.5rem] flex-col justify-between rounded-lg border border-border bg-card p-4 shadow-sm";
 
+const KPI_CARD_EMPHASIS =
+  "flex min-h-[5.5rem] flex-col justify-between rounded-lg border border-primary/25 bg-primary/[0.04] p-4 shadow-sm ring-1 ring-primary/10";
+
 type Props = {
   summary: PacingViewSummary;
   className?: string;
@@ -25,7 +28,7 @@ export function PacingKpiRow({ summary, className }: Props) {
   return (
     <div
       className={cn(
-        "grid grid-cols-2 gap-1.5 md:grid-cols-3 lg:grid-cols-6",
+        "grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6 lg:gap-4",
         className
       )}
     >
@@ -38,7 +41,7 @@ export function PacingKpiRow({ summary, className }: Props) {
         <KpiValue>{fmtCurrency(summary.amountSpent)}</KpiValue>
         <KpiSub>{fmtPct1(spentPct)}% of total budget</KpiSub>
       </div>
-      <div className={KPI_CARD}>
+      <div className={KPI_CARD_EMPHASIS}>
         <KpiLabel>Overall Pacing</KpiLabel>
         <KpiValue>
           {summary.overallPacingPct !== null
@@ -52,9 +55,9 @@ export function PacingKpiRow({ summary, className }: Props) {
         <KpiValue>{summary.campaignCount}</KpiValue>
         <KpiSub>Across 4 tactics</KpiSub>
       </div>
-      <div className={KPI_CARD}>
+      <div className={KPI_CARD_EMPHASIS}>
         <KpiLabel>Behind Pace</KpiLabel>
-        <KpiValue className="text-primary">{summary.behindCount}</KpiValue>
+        <KpiValue className="text-status-under">{summary.behindCount}</KpiValue>
         <KpiSub>Campaigns</KpiSub>
       </div>
       <div className={KPI_CARD}>
@@ -68,7 +71,7 @@ export function PacingKpiRow({ summary, className }: Props) {
 
 function KpiLabel({ children }: { children: React.ReactNode }) {
   return (
-    <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+    <span className="text-xs font-semibold tracking-wide text-muted-foreground">
       {children}
     </span>
   );
@@ -95,7 +98,7 @@ function KpiValue({
 
 function KpiSub({ children }: { children: React.ReactNode }) {
   return (
-    <span className="text-[11px] font-medium text-muted-foreground">
+    <span className="text-xs font-medium text-muted-foreground">
       {children}
     </span>
   );
