@@ -164,9 +164,9 @@ expectedSpendToDate = budget × (elapsedDays / totalFlightDays)
 ```
 
 - `totalFlightDays` = inclusive day count from flight start to flight end
-- `elapsedDays` = inclusive days from flight start to min(today, flight end)
+- `elapsedDays` = inclusive days from flight start to min(**yesterday** (completed days, Eastern Canada), flight end)
 - Zero if before flight start or no valid dates
-- Uses Eastern Canada "today" (`easternTodayKey()`)
+- Uses Eastern Canada completed-as-of (`easternPacingAsOfKey()`)
 
 ### Campaign pacing %
 

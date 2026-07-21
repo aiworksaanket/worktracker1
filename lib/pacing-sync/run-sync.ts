@@ -14,27 +14,123 @@ import type { Database } from "@/types/database";
 
 type DbClient = SupabaseClient<Database>;
 
+/** Abandon "running" syncs older than this (crash / tab closed). */
+const STALE_RUNNING_MS = 15 * 60 * 1000;
+
+export type PacingSyncChangeSummary = {
+  campaignsUpdated: number;
+  budgetsChanged: number;
+  spentChanged: number;
+  newCampaigns: number;
+  removedCampaigns: number;
+};
+
 export type SyncPacingResult =
   | {
       ok: true;
       rowsUpserted: number;
       rowsDeactivated: number;
       warnings: string[];
+      changes: PacingSyncChangeSummary;
+      finishedAt: string;
     }
-  | { ok: false; error: string };
+  | {
+      ok: false;
+      error: string;
+      code?: "in_progress" | "not_configured" | "live_sync_disabled";
+      inProgressByName?: string | null;
+    };
 
 type ViewMeta = { id: string; slug: string; campaign_type: string };
 
+type ExistingRowSnap = {
+  id: string;
+  pacing_view_id: string;
+  external_row_key: string;
+  budget: number;
+  amount_spent: number;
+  flight_start: string | null;
+  flight_end: string | null;
+  is_active: boolean;
+};
+
 function sheetNameToTacticName(sheetName: string): string | null {
   return PACING_SHEET_TACTICS[sheetName] ?? null;
+}
+
+function emptyChanges(): PacingSyncChangeSummary {
+  return {
+    campaignsUpdated: 0,
+    budgetsChanged: 0,
+    spentChanged: 0,
+    newCampaigns: 0,
+    removedCampaigns: 0,
+  };
+}
+
+export type ActiveSyncInfo = {
+  startedAt: string;
+  triggeredByName: string | null;
+};
+
+/** Returns a non-stale running sync, if any. Marks stale runs as errored. */
+export async function findActivePacingSync(
+  supabase: DbClient
+): Promise<ActiveSyncInfo | null> {
+  const { data: running } = await supabase
+    .from("pacing_sync_runs")
+    .select("id, started_at, triggered_by")
+    .eq("status", "running")
+    .order("started_at", { ascending: false })
+    .limit(20);
+
+  if (!running?.length) return null;
+
+  const now = Date.now();
+  let active: (typeof running)[number] | null = null;
+
+  for (const run of running) {
+    const age = now - new Date(run.started_at).getTime();
+    if (Number.isNaN(age) || age > STALE_RUNNING_MS) {
+      await supabase
+        .from("pacing_sync_runs")
+        .update({
+          status: "error",
+          error_message: "Sync abandoned (timed out).",
+          finished_at: new Date().toISOString(),
+        })
+        .eq("id", run.id)
+        .eq("status", "running");
+      continue;
+    }
+    if (!active) active = run;
+  }
+
+  if (!active) return null;
+
+  let triggeredByName: string | null = null;
+  if (active.triggered_by) {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("full_name")
+      .eq("id", active.triggered_by)
+      .maybeSingle();
+    triggeredByName = formatSyncUserName(profile?.full_name ?? null);
+  }
+
+  return { startedAt: active.started_at, triggeredByName };
+}
+
+export function formatSyncUserName(fullName: string | null): string | null {
+  if (!fullName?.trim()) return null;
+  return fullName.trim().split(/\s+/)[0] ?? fullName.trim();
 }
 
 /**
  * Syncs the pacing Google Sheet into Supabase for ALL active pacing views in
  * a single pass. The sheet is fetched once; each row's campaign type is
  * detected once (see lib/pacing/view-import.ts → lib/pacing/campaign-type.ts)
- * and routed to the matching view. This avoids re-fetching and re-classifying
- * the same sheet once per campaign type.
+ * and routed to the matching view.
  *
  * `triggeredViewId` identifies which view's button was clicked — its counts
  * are returned to the caller, but every active view is refreshed in the same
@@ -42,9 +138,23 @@ function sheetNameToTacticName(sheetName: string): string | null {
  */
 export async function syncPacingFromGoogleSheets(
   supabase: DbClient,
-  triggeredViewId: string
+  triggeredViewId: string,
+  options?: { triggeredByUserId?: string | null }
 ): Promise<SyncPacingResult> {
   const warnings: string[] = [];
+  const triggeredByUserId = options?.triggeredByUserId ?? null;
+
+  const active = await findActivePacingSync(supabase);
+  if (active) {
+    return {
+      ok: false,
+      error: active.triggeredByName
+        ? `Sync in progress by ${active.triggeredByName}…`
+        : "Sync in progress…",
+      code: "in_progress",
+      inProgressByName: active.triggeredByName,
+    };
+  }
 
   const { data: views, error: viewsErr } = await supabase
     .from("pacing_views")
@@ -61,12 +171,15 @@ export async function syncPacingFromGoogleSheets(
     return { ok: false, error: "Pacing view metadata not found." };
   }
 
-  // One sync run per view — each Pacing page shows its own "Data as of".
   const runIdByViewId = new Map<string, string>();
   for (const view of viewMetas) {
     const { data: syncRun, error: runErr } = await supabase
       .from("pacing_sync_runs")
-      .insert({ pacing_view_id: view.id, status: "running" })
+      .insert({
+        pacing_view_id: view.id,
+        status: "running",
+        triggered_by: triggeredByUserId,
+      })
       .select("id")
       .single();
     if (runErr || !syncRun) {
@@ -74,6 +187,10 @@ export async function syncPacingFromGoogleSheets(
     }
     runIdByViewId.set(view.id, syncRun.id);
   }
+
+  const changesByView = new Map<string, PacingSyncChangeSummary>(
+    viewMetas.map((v) => [v.id, emptyChanges()])
+  );
 
   try {
     const { data: tactics } = await supabase
@@ -83,11 +200,37 @@ export async function syncPacingFromGoogleSheets(
 
     const tacticIdByName = new Map((tactics ?? []).map((t) => [t.name, t.id]));
 
+    const { data: existingRows } = await supabase
+      .from("pacing_campaign_rows")
+      .select(
+        "id, pacing_view_id, external_row_key, budget, amount_spent, flight_start, flight_end, is_active"
+      )
+      .in(
+        "pacing_view_id",
+        viewMetas.map((v) => v.id)
+      );
+
+    const existingByKey = new Map<string, ExistingRowSnap>();
+    for (const row of existingRows ?? []) {
+      existingByKey.set(row.external_row_key, {
+        id: row.id,
+        pacing_view_id: row.pacing_view_id,
+        external_row_key: row.external_row_key,
+        budget: Number(row.budget),
+        amount_spent: Number(row.amount_spent),
+        flight_start: row.flight_start,
+        flight_end: row.flight_end,
+        is_active: row.is_active,
+      });
+    }
+
     const rawRows = await fetchAllTacticSheetRows();
     const seenKeysByView = new Map<string, Set<string>>(
       viewMetas.map((v) => [v.id, new Set<string>()])
     );
-    const upsertedByView = new Map<string, number>(viewMetas.map((v) => [v.id, 0]));
+    const upsertedByView = new Map<string, number>(
+      viewMetas.map((v) => [v.id, 0])
+    );
 
     for (const raw of rawRows) {
       const tacticName = sheetNameToTacticName(raw.sheetName);
@@ -101,7 +244,6 @@ export async function syncPacingFromGoogleSheets(
         continue;
       }
 
-      // Campaign type is detected once per row here, then matched to a view.
       let matchedView: ViewMeta | undefined;
       let classified: ReturnType<typeof classifyRowForPacingView> = null;
       for (const view of viewMetas) {
@@ -137,40 +279,72 @@ export async function syncPacingFromGoogleSheets(
 
       seenKeysByView.get(matchedView.id)?.add(raw.externalRowKey);
 
-      const { error: upsertErr } = await supabase.from("pacing_campaign_rows").upsert(
-        {
-          pacing_view_id: matchedView.id,
-          tactic_id: tacticId,
-          external_row_key: raw.externalRowKey,
-          campaign_name_raw: enriched.campaignNameRaw,
-          campaign_type: enriched.campaignType,
-          region_code: enriched.regionCode,
-          budget: enriched.budget,
-          amount_spent: enriched.amountSpent,
-          flight_start: enriched.flightStart,
-          flight_end: enriched.flightEnd,
-          pacing_pct: enriched.pacingPct,
-          pacing_status: enriched.pacingStatus,
-          is_active: true,
-          is_live: enriched.isLive,
-          last_synced_at: new Date().toISOString(),
-          raw_payload: raw.rawPayload,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "external_row_key" }
-      );
+      const prev = existingByKey.get(raw.externalRowKey);
+      const viewChanges = changesByView.get(matchedView.id)!;
+      if (!prev || !prev.is_active) {
+        viewChanges.newCampaigns += 1;
+      } else {
+        let rowChanged = false;
+        if (prev.budget !== enriched.budget) {
+          viewChanges.budgetsChanged += 1;
+          rowChanged = true;
+        }
+        if (prev.amount_spent !== enriched.amountSpent) {
+          viewChanges.spentChanged += 1;
+          rowChanged = true;
+        }
+        if (
+          prev.flight_start !== enriched.flightStart ||
+          prev.flight_end !== enriched.flightEnd
+        ) {
+          rowChanged = true;
+        }
+        if (rowChanged) viewChanges.campaignsUpdated += 1;
+      }
+
+      const { error: upsertErr } = await supabase
+        .from("pacing_campaign_rows")
+        .upsert(
+          {
+            pacing_view_id: matchedView.id,
+            tactic_id: tacticId,
+            external_row_key: raw.externalRowKey,
+            campaign_name_raw: enriched.campaignNameRaw,
+            campaign_type: enriched.campaignType,
+            region_code: enriched.regionCode,
+            budget: enriched.budget,
+            amount_spent: enriched.amountSpent,
+            flight_start: enriched.flightStart,
+            flight_end: enriched.flightEnd,
+            pacing_pct: enriched.pacingPct,
+            pacing_status: enriched.pacingStatus,
+            is_active: true,
+            is_live: enriched.isLive,
+            last_synced_at: new Date().toISOString(),
+            raw_payload: raw.rawPayload,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "external_row_key" }
+        );
 
       if (upsertErr) {
-        warnings.push(`Upsert failed for ${raw.campaignName}: ${upsertErr.message}`);
+        warnings.push(
+          `Upsert failed for ${raw.campaignName}: ${upsertErr.message}`
+        );
       } else {
-        upsertedByView.set(matchedView.id, (upsertedByView.get(matchedView.id) ?? 0) + 1);
+        upsertedByView.set(
+          matchedView.id,
+          (upsertedByView.get(matchedView.id) ?? 0) + 1
+        );
       }
     }
 
     const deactivatedByView = new Map<string, number>();
+    const finishedAt = new Date().toISOString();
 
     for (const view of viewMetas) {
       const seenKeys = seenKeysByView.get(view.id) ?? new Set<string>();
+      const viewChanges = changesByView.get(view.id)!;
 
       const { data: existing } = await supabase
         .from("pacing_campaign_rows")
@@ -188,6 +362,7 @@ export async function syncPacingFromGoogleSheets(
           rowsDeactivated += 1;
         }
       }
+      viewChanges.removedCampaigns = rowsDeactivated;
       deactivatedByView.set(view.id, rowsDeactivated);
 
       await recomputeRegionRollups(
@@ -196,7 +371,7 @@ export async function syncPacingFromGoogleSheets(
         tacticIdByName,
         view.campaign_type
       );
-      await recomputeViewSummaryRollup(supabase, view.id);
+      await recomputeViewSummaryRollup(supabase, view.id, finishedAt);
 
       const runId = runIdByViewId.get(view.id);
       if (runId) {
@@ -207,17 +382,21 @@ export async function syncPacingFromGoogleSheets(
             rows_upserted: upsertedByView.get(view.id) ?? 0,
             rows_deactivated: rowsDeactivated,
             warnings: warnings.length > 0 ? warnings : null,
-            finished_at: new Date().toISOString(),
+            finished_at: finishedAt,
           })
           .eq("id", runId);
       }
     }
+
+    const triggeredChanges = changesByView.get(triggeredViewId) ?? emptyChanges();
 
     return {
       ok: true,
       rowsUpserted: upsertedByView.get(triggeredViewId) ?? 0,
       rowsDeactivated: deactivatedByView.get(triggeredViewId) ?? 0,
       warnings,
+      changes: triggeredChanges,
+      finishedAt,
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : "Sync failed.";
@@ -297,7 +476,11 @@ async function recomputeRegionRollups(
  * (pacing_view_rollups). The Dashboard reads only this table — it never
  * recalculates budget, spend, or pace-status counts itself.
  */
-async function recomputeViewSummaryRollup(supabase: DbClient, viewId: string) {
+async function recomputeViewSummaryRollup(
+  supabase: DbClient,
+  viewId: string,
+  lastSyncAt: string
+) {
   const { data: dbRows } = await supabase
     .from("pacing_campaign_rows")
     .select("*")
@@ -308,16 +491,9 @@ async function recomputeViewSummaryRollup(supabase: DbClient, viewId: string) {
   const summary = buildViewSummary(rows);
 
   const campaignSpendPct =
-    summary.totalBudget > 0 ? (summary.amountSpent / summary.totalBudget) * 100 : null;
-
-  const { data: lastSync } = await supabase
-    .from("pacing_sync_runs")
-    .select("finished_at")
-    .eq("pacing_view_id", viewId)
-    .eq("status", "success")
-    .order("finished_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    summary.totalBudget > 0
+      ? (summary.amountSpent / summary.totalBudget) * 100
+      : null;
 
   await supabase.from("pacing_view_rollups").upsert(
     {
@@ -329,7 +505,7 @@ async function recomputeViewSummaryRollup(supabase: DbClient, viewId: string) {
       under_count: summary.behindCount,
       on_count: summary.onCount,
       over_count: summary.overCount,
-      last_sync_at: lastSync?.finished_at ?? new Date().toISOString(),
+      last_sync_at: lastSyncAt,
       computed_at: new Date().toISOString(),
     },
     { onConflict: "pacing_view_id" }

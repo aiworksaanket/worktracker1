@@ -255,6 +255,7 @@ export type PacingSyncRun = {
   error_message: string | null;
   started_at: string;
   finished_at: string | null;
+  triggered_by: string | null;
 };
 
 /**
@@ -681,6 +682,7 @@ export type Database = {
           error_message?: string | null;
           started_at?: string;
           finished_at?: string | null;
+          triggered_by?: string | null;
         };
         Update: {
           id?: string;
@@ -692,6 +694,7 @@ export type Database = {
           error_message?: string | null;
           started_at?: string;
           finished_at?: string | null;
+          triggered_by?: string | null;
         };
         Relationships: [];
       };

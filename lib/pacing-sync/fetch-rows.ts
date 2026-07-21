@@ -30,13 +30,61 @@ function parseNumber(value: string): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-function parseDateCell(value: string): string | null {
+const MONTH_INDEX: Record<string, string> = {
+  jan: "01",
+  feb: "02",
+  mar: "03",
+  apr: "04",
+  may: "05",
+  jun: "06",
+  jul: "07",
+  aug: "08",
+  sep: "09",
+  oct: "10",
+  nov: "11",
+  dec: "12",
+};
+
+/**
+ * Parse a Google Sheet calendar date into YYYY-MM-DD without timezone shifts.
+ * Campaign flight dates are calendar labels, not timestamps.
+ */
+export function parseDateCell(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
+
+  // Already ISO calendar date.
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
-  const d = new Date(trimmed);
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toISOString().slice(0, 10);
+
+  // 01-Jul-2026 / 1-Jul-2026 / 01/Jul/2026
+  const dMonY = trimmed.match(
+    /^(\d{1,2})[-\/.\s]+([A-Za-z]{3})[-\/.\s]+(\d{4})$/
+  );
+  if (dMonY) {
+    const mon = MONTH_INDEX[dMonY[2].toLowerCase()];
+    if (!mon) return null;
+    const day = dMonY[1].padStart(2, "0");
+    return `${dMonY[3]}-${mon}-${day}`;
+  }
+
+  // Jul-01-2026 / Jul 1, 2026 / Jul 01 2026
+  const monDY = trimmed.match(
+    /^([A-Za-z]{3})[-\/.\s]+(\d{1,2}),?[-\/.\s]+(\d{4})$/
+  );
+  if (monDY) {
+    const mon = MONTH_INDEX[monDY[1].toLowerCase()];
+    if (!mon) return null;
+    const day = monDY[2].padStart(2, "0");
+    return `${monDY[3]}-${mon}-${day}`;
+  }
+
+  // 2026/07/01 or 2026.07.01
+  const ymd = trimmed.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/);
+  if (ymd) {
+    return `${ymd[1]}-${ymd[2].padStart(2, "0")}-${ymd[3].padStart(2, "0")}`;
+  }
+
+  return null;
 }
 
 async function getSheetsClient() {

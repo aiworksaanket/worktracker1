@@ -7,11 +7,21 @@ export function easternTodayKey(reference = new Date()): string {
   return reference.toLocaleDateString("en-CA", { timeZone: CAMPAIGN_TZ });
 }
 
+/**
+ * Pacing "as of" date — completed calendar days only (through yesterday
+ * in Eastern Canada). Matches the Google Sheet Days Completed convention.
+ */
+export function easternPacingAsOfKey(reference = new Date()): string {
+  const today = easternTodayKey(reference);
+  return addCalendarDays(today, -1) ?? today;
+}
+
 function parseDayKey(value: string | null): string | null {
   if (!value) return null;
   const trimmed = value.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
-  const d = new Date(trimmed);
+  // Avoid Date→UTC shifts for calendar labels; prefer en-CA in campaign TZ.
+  const d = new Date(`${trimmed}T12:00:00`);
   if (Number.isNaN(d.getTime())) return null;
   return d.toLocaleDateString("en-CA", { timeZone: CAMPAIGN_TZ });
 }
@@ -51,7 +61,7 @@ export function expectedSpendToDate(
   budget: number,
   flightStart: string | null,
   flightEnd: string | null,
-  asOfKey = easternTodayKey()
+  asOfKey = easternPacingAsOfKey()
 ): number {
   const start = parseDayKey(flightStart);
   const end = parseDayKey(flightEnd);
@@ -70,7 +80,7 @@ export function campaignPacingPct(
   budget: number,
   flightStart: string | null,
   flightEnd: string | null,
-  asOfKey = easternTodayKey()
+  asOfKey = easternPacingAsOfKey()
 ): number | null {
   const expected = expectedSpendToDate(budget, flightStart, flightEnd, asOfKey);
   if (expected <= 0) return null;
@@ -79,7 +89,7 @@ export function campaignPacingPct(
 
 export function enrichCampaignRow(
   row: Omit<PacingCampaignRow, "pacingPct" | "pacingStatus">,
-  asOfKey = easternTodayKey()
+  asOfKey = easternPacingAsOfKey()
 ): PacingCampaignRow {
   if (!row.isLive) {
     return {
@@ -112,7 +122,7 @@ export function weightedPacingPct(
     PacingCampaignRow,
     "amountSpent" | "budget" | "flightStart" | "flightEnd" | "isActive" | "isLive"
   >[],
-  asOfKey = easternTodayKey()
+  asOfKey = easternPacingAsOfKey()
 ): number | null {
   let totalSpent = 0;
   let totalExpected = 0;
@@ -132,7 +142,7 @@ export function weightedPacingPct(
 
 export function buildViewSummary(
   rows: PacingCampaignRow[],
-  asOfKey = easternTodayKey()
+  asOfKey = easternPacingAsOfKey()
 ): PacingViewSummary {
   const eligible = rows.filter(isPacingEligible);
   let totalBudget = 0;

@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Calendar, ClipboardCheck, Upload } from "lucide-react";
+import { ClipboardCheck } from "lucide-react";
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
@@ -14,11 +13,15 @@ import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { filterButtonVariants } from "@/components/ui/button";
 import { PacingCampaignTable } from "@/components/pacing/pacing-campaign-table";
 import { PacingLegend } from "@/components/pacing/pacing-legend";
+import {
+  PacingLastSyncedLabel,
+  PacingSyncControl,
+} from "@/components/pacing/pacing-sync-control";
 import { PacingTacticKpiRow } from "@/components/pacing/pacing-tactic-kpi-row";
 import { PacingValidationReport } from "@/components/pacing/pacing-validation-report";
 import {
-  syncPacingView,
   validatePacingConnection,
+  type PacingSyncStatus,
 } from "@/app/(protected)/pacing/actions";
 import { PACING_TACTIC_ORDER, tacticNameToSlug } from "@/lib/pacing/constants";
 import type { PacingTacticDetailData } from "@/lib/pacing/types";
@@ -27,31 +30,14 @@ import type { PacingConnectionValidationReport } from "@/lib/pacing-sync/validat
 type Props = {
   data: PacingTacticDetailData;
   isAdmin: boolean;
-  syncConfigured: boolean;
-  liveSyncEnabled: boolean;
+  syncStatus: PacingSyncStatus;
 };
-
-function formatDataAsOf(iso: string | null): string {
-  if (!iso) return "Not synced yet";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "Not synced yet";
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    weekday: "short",
-    timeZone: "America/Toronto",
-  });
-  return fmt.format(d);
-}
 
 export function PacingTacticDetailClient({
   data,
   isAdmin,
-  syncConfigured,
-  liveSyncEnabled,
+  syncStatus,
 }: Props) {
-  const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [adminMessage, setAdminMessage] = useState<string | null>(null);
   const [validationReport, setValidationReport] =
@@ -77,27 +63,6 @@ export function PacingTacticDetailClient({
     });
   }
 
-  function handleSync() {
-    setAdminMessage(null);
-    startTransition(async () => {
-      const result = await syncPacingView(data.viewSlug);
-      if (result.ok) {
-        setAdminMessage(
-          `Synced ${result.rowsUpserted} row(s)${
-            result.warnings.length > 0
-              ? ` (${result.warnings.length} warning(s))`
-              : ""
-          }.`
-        );
-        toast.success(`Synced ${result.rowsUpserted} row(s)`);
-        router.refresh();
-      } else {
-        setAdminMessage(result.error);
-        toast.error("Sync failed");
-      }
-    });
-  }
-
   return (
     <div className="flex min-h-0 flex-col bg-background">
       <PageHeader
@@ -111,41 +76,29 @@ export function PacingTacticDetailClient({
             ]}
           />
         }
+        description={
+          <PacingLastSyncedLabel lastSuccess={syncStatus.lastSuccess} />
+        }
         actions={
           <>
-            <div className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">
-              <Calendar className="size-3.5" strokeWidth={2} />
-              <span>Data as of: {formatDataAsOf(data.dataAsOf)}</span>
-            </div>
-            {isAdmin && syncConfigured && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleValidate}
-                  disabled={isPending}
-                  className={cn(
-                    filterButtonVariants({ active: false }),
-                    "inline-flex items-center gap-1.5"
-                  )}
-                >
-                  <ClipboardCheck className="size-3.5" strokeWidth={2} />
-                  {isPending ? "Validating…" : "Validate Connection"}
-                </button>
-                {liveSyncEnabled && (
-                  <button
-                    type="button"
-                    onClick={handleSync}
-                    disabled={isPending}
-                    className={cn(
-                      filterButtonVariants({ active: false }),
-                      "inline-flex items-center gap-1.5"
-                    )}
-                  >
-                    <Upload className="size-3.5" strokeWidth={2} />
-                    {isPending ? "Syncing…" : "Sync"}
-                  </button>
+            <PacingSyncControl
+              viewSlug={data.viewSlug}
+              initialStatus={syncStatus}
+              dataAsOf={data.dataAsOf}
+            />
+            {isAdmin && syncStatus.configured && (
+              <button
+                type="button"
+                onClick={handleValidate}
+                disabled={isPending}
+                className={cn(
+                  filterButtonVariants({ active: false }),
+                  "inline-flex items-center gap-1.5"
                 )}
-              </>
+              >
+                <ClipboardCheck className="size-3.5" strokeWidth={2} />
+                {isPending ? "Validating…" : "Validate Connection"}
+              </button>
             )}
           </>
         }
@@ -180,13 +133,13 @@ export function PacingTacticDetailClient({
           <EmptyState
             title="No pacing data synced yet"
             description={
-              isAdmin && syncConfigured && liveSyncEnabled
+              syncStatus.configured && syncStatus.liveSyncEnabled
                 ? "Click Sync to import live data from Google Sheets."
-                : "Ask an admin to sync pacing data for this view."
+                : "Ask an admin to enable live sync, then use Sync to import data."
             }
           />
         )}
-        {isAdmin && syncConfigured && !liveSyncEnabled && (
+        {isAdmin && syncStatus.configured && !syncStatus.liveSyncEnabled && (
           <InlineAlert variant="info">
             Live sync is disabled. Validate the connection, then enable live sync
             in environment settings to unlock Sync.

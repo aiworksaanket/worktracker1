@@ -1,5 +1,5 @@
 import {
-  easternTodayKey,
+  easternPacingAsOfKey,
   enrichCampaignRow,
   fmtPct1,
   inclusiveDayCount,
@@ -23,7 +23,7 @@ function formatWentLiveOn(dayKey: string | null): string {
 /** Derive read-only table fields from a synced campaign row. */
 export function buildCampaignTableRow(
   row: PacingCampaignRow,
-  asOfKey = easternTodayKey()
+  asOfKey = easternPacingAsOfKey()
 ): PacingCampaignTableRow {
   const enriched = enrichCampaignRow(row, asOfKey);
   const start = enriched.flightStart;
@@ -83,7 +83,7 @@ export function buildCampaignTableRows(
   rows: PacingCampaignRow[],
   tacticName: string,
   campaignType?: string,
-  asOfKey = easternTodayKey()
+  asOfKey = easternPacingAsOfKey()
 ): PacingCampaignTableRow[] {
   const regionOrder = reportingRegionsForTactic(tacticName, campaignType);
   const orderIndex = new Map(regionOrder.map((code, index) => [code, index]));

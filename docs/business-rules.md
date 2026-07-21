@@ -279,7 +279,7 @@ pacingPct = (amountSpent / expectedSpendToDate) × 100
 ```
 
 - Flight end derived: `Went Live On + Total Flight (Days) − 1 day`
-- "As of" date: Eastern Canada today (`easternTodayKey()`)
+- "As of" date: Eastern Canada **yesterday** / completed days (`easternPacingAsOfKey()`) — matches Google Sheet
 - Elapsed days capped at flight end; zero if before flight start
 
 ### Pacing thresholds

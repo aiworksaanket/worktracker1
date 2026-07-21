@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 
 import { getSessionProfile } from "@/lib/auth";
 import {
-  getPacingAdminConfig,
+  getPacingSyncStatus,
   getPacingTacticDetail,
 } from "@/app/(protected)/pacing/actions";
 import { PacingTacticDetailClient } from "@/components/pacing/pacing-tactic-detail-client";
@@ -27,10 +27,10 @@ export default async function PacingTacticDetailPage({ params }: Props) {
     notFound();
   }
 
-  const [data, session, adminConfig] = await Promise.all([
+  const [data, session, syncStatus] = await Promise.all([
     getPacingTacticDetail(viewSlug, tacticName),
     getSessionProfile(),
-    getPacingAdminConfig(),
+    getPacingSyncStatus(viewSlug),
   ]);
 
   if (!data) {
@@ -43,8 +43,7 @@ export default async function PacingTacticDetailPage({ params }: Props) {
     <PacingTacticDetailClient
       data={data}
       isAdmin={isAdmin}
-      syncConfigured={adminConfig.configured}
-      liveSyncEnabled={adminConfig.liveSyncEnabled}
+      syncStatus={syncStatus}
     />
   );
 }

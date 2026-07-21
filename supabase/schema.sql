@@ -966,10 +966,10 @@ create policy "Authenticated can read pacing_campaign_rows"
   on public.pacing_campaign_rows for select to authenticated using (true);
 
 drop policy if exists "Admins can manage pacing_campaign_rows" on public.pacing_campaign_rows;
-create policy "Admins can manage pacing_campaign_rows"
+drop policy if exists "Authenticated can manage pacing_campaign_rows" on public.pacing_campaign_rows;
+create policy "Authenticated can manage pacing_campaign_rows"
   on public.pacing_campaign_rows for all to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+  using (true) with check (true);
 
 -- 3. pacing_region_rollups — precomputed per (view, tactic, region)
 create table if not exists public.pacing_region_rollups (
@@ -997,10 +997,10 @@ create policy "Authenticated can read pacing_region_rollups"
   on public.pacing_region_rollups for select to authenticated using (true);
 
 drop policy if exists "Admins can manage pacing_region_rollups" on public.pacing_region_rollups;
-create policy "Admins can manage pacing_region_rollups"
+drop policy if exists "Authenticated can manage pacing_region_rollups" on public.pacing_region_rollups;
+create policy "Authenticated can manage pacing_region_rollups"
   on public.pacing_region_rollups for all to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+  using (true) with check (true);
 
 -- 4. pacing_sync_runs — audit log
 create table if not exists public.pacing_sync_runs (
@@ -1012,8 +1012,12 @@ create table if not exists public.pacing_sync_runs (
   warnings          jsonb,
   error_message     text,
   started_at        timestamptz not null default now(),
-  finished_at       timestamptz
+  finished_at       timestamptz,
+  triggered_by      uuid references public.profiles (id) on delete set null
 );
+
+create index if not exists idx_pacing_sync_runs_status_started
+  on public.pacing_sync_runs (status, started_at desc);
 
 alter table public.pacing_sync_runs enable row level security;
 
@@ -1022,10 +1026,10 @@ create policy "Authenticated can read pacing_sync_runs"
   on public.pacing_sync_runs for select to authenticated using (true);
 
 drop policy if exists "Admins can manage pacing_sync_runs" on public.pacing_sync_runs;
-create policy "Admins can manage pacing_sync_runs"
+drop policy if exists "Authenticated can manage pacing_sync_runs" on public.pacing_sync_runs;
+create policy "Authenticated can manage pacing_sync_runs"
   on public.pacing_sync_runs for all to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+  using (true) with check (true);
 
 -- 5. pacing_view_rollups — one-row-per-view campaign-type summary.
 -- Computed during sync; the Dashboard reads this table only and never
@@ -1051,10 +1055,10 @@ create policy "Authenticated can read pacing_view_rollups"
   on public.pacing_view_rollups for select to authenticated using (true);
 
 drop policy if exists "Admins can manage pacing_view_rollups" on public.pacing_view_rollups;
-create policy "Admins can manage pacing_view_rollups"
+drop policy if exists "Authenticated can manage pacing_view_rollups" on public.pacing_view_rollups;
+create policy "Authenticated can manage pacing_view_rollups"
   on public.pacing_view_rollups for all to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'))
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+  using (true) with check (true);
 
 -- Seed: pacing views — one per campaign type, all backed by the same
 -- Google Sheet. Campaign type is detected once during sync (see

@@ -1,16 +1,16 @@
 import { getSessionProfile } from "@/lib/auth";
 import { PARTSERVICE_VIEW_SLUG } from "@/lib/pacing/constants";
 import {
-  getPacingAdminConfig,
   getPacingOverview,
+  getPacingSyncStatus,
 } from "@/app/(protected)/pacing/actions";
 import { PacingOverviewClient } from "@/components/pacing/pacing-overview-client";
 
 export default async function PartservicePacingPage() {
-  const [data, session, adminConfig] = await Promise.all([
+  const [data, session, syncStatus] = await Promise.all([
     getPacingOverview(PARTSERVICE_VIEW_SLUG),
     getSessionProfile(),
-    getPacingAdminConfig(),
+    getPacingSyncStatus(PARTSERVICE_VIEW_SLUG),
   ]);
 
   const isAdmin = session?.profile.role === "admin";
@@ -19,8 +19,7 @@ export default async function PartservicePacingPage() {
     <PacingOverviewClient
       data={data}
       isAdmin={isAdmin}
-      syncConfigured={adminConfig.configured}
-      liveSyncEnabled={adminConfig.liveSyncEnabled}
+      syncStatus={syncStatus}
     />
   );
 }
