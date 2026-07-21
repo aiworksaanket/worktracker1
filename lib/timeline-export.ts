@@ -58,10 +58,17 @@ function rowHtml(row: ReportRow): string {
 }
 
 function regionHtml(block: ReportRegionBlock, index: number): string {
-  const date = block.dateLabel ? `: ${esc(block.dateLabel)}` : "";
+  // Explicit <b> (not CSS font-weight on <li>) so Outlook / Word / email keep
+  // region headings bold after paste. Match preview: heading bold, date normal.
+  const heading = `<b>${index + 1}. ${esc(block.heading)}${
+    block.dateLabel ? ":" : ""
+  }</b>`;
+  const date = block.dateLabel
+    ? ` <span style="font-weight:normal;">${esc(block.dateLabel)}</span>`
+    : "";
   const rows = block.rows.map(rowHtml).join("");
   return (
-    `<li style="margin:0 0 14px 0;font-weight:bold;line-height:1.35;">${index + 1}. ${esc(block.heading)}${date}` +
+    `<li style="margin:0 0 14px 0;line-height:1.35;">${heading}${date}` +
     `<ul style="list-style-type:disc;margin:2px 0 0 0;padding-left:20px;font-weight:normal;">${rows}</ul>` +
     `</li>`
   );
@@ -77,7 +84,8 @@ function tacticHtml(tactic: TacticReport): string {
 
 export function reportToHtml(report: TimelineReport): string {
   const body = report.tactics.map(tacticHtml).join("");
-  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#111;">${body}</div>`;
+  // Generic sans-serif — paste targets (Outlook/Word) apply their own face.
+  return `<div style="font-family:sans-serif;font-size:13px;color:#111;">${body}</div>`;
 }
 
 // ─── Clipboard ───────────────────────────────────────────────────────────────
