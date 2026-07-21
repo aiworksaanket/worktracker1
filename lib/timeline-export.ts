@@ -37,15 +37,15 @@ function regionText(block: ReportRegionBlock, index: number): string {
 }
 
 function tacticText(tactic: TacticReport): string {
-  const out: string[] = [tactic.title, ""];
-  for (let i = 0; i < tactic.regions.length; i++) {
-    out.push(regionText(tactic.regions[i], i));
-    if (i < tactic.regions.length - 1) out.push("");
-  }
-  return out.join("\n");
+  // Join regions with a blank line so paste matches preview spacing.
+  const body = tactic.regions
+    .map((block, i) => regionText(block, i))
+    .join("\n\n");
+  return `${tactic.title}\n\n${body}`;
 }
 
 export function reportToPlainText(report: TimelineReport): string {
+  // Blank line between tactics (last region → next tactic headline).
   return report.tactics.map(tacticText).join("\n\n") + "\n";
 }
 
@@ -57,7 +57,11 @@ function rowHtml(row: ReportRow): string {
   return `<li style="margin:0;line-height:1.35;">${esc(row.nameplates)}${langs}${date}</li>`;
 }
 
-function regionHtml(block: ReportRegionBlock, index: number): string {
+function regionHtml(
+  block: ReportRegionBlock,
+  index: number,
+  options?: { trailingBlankLine?: boolean }
+): string {
   // Explicit <b> (not CSS font-weight on <li>) so Outlook / Word / email keep
   // region headings bold after paste. Match preview: heading bold, date normal.
   const heading = `<b>${index + 1}. ${esc(block.heading)}${
@@ -67,23 +71,47 @@ function regionHtml(block: ReportRegionBlock, index: number): string {
     ? ` <span style="font-weight:normal;">${esc(block.dateLabel)}</span>`
     : "";
   const rows = block.rows.map(rowHtml).join("");
+  // Use a real <br> blank line — CSS margin collapses in many paste targets.
+  const blank = options?.trailingBlankLine
+    ? `<div style="margin:0;padding:0;line-height:1.35;font-size:13px;"><br></div>`
+    : "";
   return (
-    `<li style="margin:0 0 14px 0;line-height:1.35;">${heading}${date}` +
+    `<div style="margin:0;line-height:1.35;">${heading}${date}` +
     `<ul style="list-style-type:disc;margin:2px 0 0 0;padding-left:20px;font-weight:normal;">${rows}</ul>` +
-    `</li>`
+    `${blank}</div>`
   );
 }
 
-function tacticHtml(tactic: TacticReport): string {
-  const regions = tactic.regions.map((block, i) => regionHtml(block, i)).join("");
+function tacticHtml(
+  tactic: TacticReport,
+  options?: { trailingBlankLine?: boolean }
+): string {
+  const regions = tactic.regions
+    .map((block, i) =>
+      regionHtml(block, i, {
+        trailingBlankLine: i < tactic.regions.length - 1,
+      })
+    )
+    .join("");
+  // Blank line after the last region before the next tactic headline (paste-safe).
+  const blank = options?.trailingBlankLine
+    ? `<div style="margin:0;padding:0;line-height:1.35;font-size:13px;"><br></div>`
+    : "";
   return (
-    `<p style="margin:0 0 16px 0;line-height:1.35;"><b><u><span style="font-size:15px;">${esc(tactic.title)}</span></u></b></p>` +
-    `<ol style="margin:0;padding-left:0;list-style:none;">${regions}</ol>`
+    `<p style="margin:0 0 8px 0;line-height:1.35;"><b><u><span style="font-size:15px;">${esc(tactic.title)}</span></u></b></p>` +
+    regions +
+    blank
   );
 }
 
 export function reportToHtml(report: TimelineReport): string {
-  const body = report.tactics.map(tacticHtml).join("");
+  const body = report.tactics
+    .map((tactic, i) =>
+      tacticHtml(tactic, {
+        trailingBlankLine: i < report.tactics.length - 1,
+      })
+    )
+    .join("");
   // Generic sans-serif — paste targets (Outlook/Word) apply their own face.
   return `<div style="font-family:sans-serif;font-size:13px;color:#111;">${body}</div>`;
 }
