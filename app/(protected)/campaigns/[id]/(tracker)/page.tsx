@@ -1,4 +1,5 @@
 import dynamic from "next/dynamic";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { getSessionProfile } from "@/lib/auth";
@@ -8,6 +9,10 @@ import { TrackerPageEnter } from "@/components/tracker-page-enter";
 import { TrackerLoadingSkeleton } from "@/components/tracker-loading-skeleton";
 import type { StructureData } from "@/components/tracker-workspace";
 import type { Campaign, Language, Nameplate, TrackerItem } from "@/types/database";
+
+export const metadata: Metadata = {
+  title: "Tracker",
+};
 
 /** Lazy-load DnD Tracker client — keeps initial route JS smaller. */
 const TrackerWorkspace = dynamic(

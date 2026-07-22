@@ -510,7 +510,7 @@ export function TimelineWorkspace({
           {/* Edit mode disclaimer */}
           {isEditing && (
             <p className="text-xs text-muted-foreground -mt-3">
-              Edits affect this preview only — Work Tracker data is never changed.
+              Edits affect this preview only — Tracker data is never changed.
             </p>
           )}
 

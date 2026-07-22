@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { APP_NAME } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 import { requestNavigation } from "@/lib/navigation-guard";
 import {
@@ -373,14 +374,14 @@ function SidebarFooter({ profile }: { profile: Profile | null }) {
 
 function SidebarBrand() {
   return (
-    <div className="flex items-center gap-2.5 whitespace-nowrap">
+    <div className="flex min-w-0 items-center gap-2.5 whitespace-nowrap">
       <ChartLine
         className="size-5 shrink-0 text-primary"
         strokeWidth={2}
         aria-hidden="true"
       />
-      <span className="text-xl font-bold leading-none text-foreground">
-        Work Tracker
+      <span className="truncate text-lg font-bold leading-none tracking-tight text-foreground">
+        {APP_NAME}
       </span>
     </div>
   );
@@ -426,7 +427,9 @@ export function AppSidebar({ profile, nav }: Props) {
         </Button>
         <div className="flex items-center gap-2">
           <ChartLine className="size-4 text-primary" strokeWidth={2} aria-hidden />
-          <span className="text-base font-bold text-foreground">Work Tracker</span>
+          <span className="truncate text-sm font-bold tracking-tight text-foreground sm:text-base">
+            {APP_NAME}
+          </span>
         </div>
       </div>
 

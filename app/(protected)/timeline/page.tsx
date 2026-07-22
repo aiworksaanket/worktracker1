@@ -1,10 +1,15 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
 
 import { createClient } from "@/lib/supabase/server";
 import { getGlobalLibraries } from "@/lib/data/libraries";
 import { PageHeader } from "@/components/page-header";
 import { TimelineWorkspace, type TimelineCampaignOption } from "@/components/timeline-workspace";
 import type { Campaign, CampaignType } from "@/types/database";
+
+export const metadata: Metadata = {
+  title: "Timeline",
+};
 
 /**
  * Campaign Timeline page.

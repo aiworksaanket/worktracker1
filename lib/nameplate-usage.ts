@@ -120,5 +120,5 @@ export function formatRenameWarning(
       ? ` across ${usage.campaigns} campaign${usage.campaigns !== 1 ? "s" : ""}`
       : "";
 
-  return `Rename "${oldDisplay}" to "${newDisplay}"? This nameplate is used in ${detail}${campaignNote}. The updated name will appear everywhere it is referenced — in Campaign Builder templates, generated structures, and the Work Tracker.`;
+  return `Rename "${oldDisplay}" to "${newDisplay}"? This nameplate is used in ${detail}${campaignNote}. The updated name will appear everywhere it is referenced — in Campaign Builder templates, generated structures, and Tracker.`;
 }

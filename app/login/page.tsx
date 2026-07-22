@@ -1,7 +1,15 @@
 import { redirect } from "next/navigation";
+import type { Metadata } from "next";
 
 import { createClient } from "@/lib/supabase/server";
 import { LoginForm } from "@/components/login-form";
+import { APP_NAME } from "@/lib/brand";
+
+export const metadata: Metadata = {
+  title: {
+    absolute: APP_NAME,
+  },
+};
 
 /**
  * Public login route.
@@ -102,16 +110,16 @@ export default async function LoginPage() {
 
       {/* Bottom-left watermark */}
       <p
-        className="pointer-events-none absolute left-0 select-none font-semibold leading-none tracking-tight max-lg:text-[120px]"
+        className="pointer-events-none absolute left-0 select-none font-semibold leading-none tracking-tight max-lg:text-[72px] max-sm:text-[48px]"
         aria-hidden="true"
         style={{
-          bottom: "-35px",
-          fontSize: "180px",
+          bottom: "-28px",
+          fontSize: "120px",
           fontWeight: 600,
           color: "rgba(110,110,110,0.08)",
         }}
       >
-        Work Tracker
+        {APP_NAME}
       </p>
 
       {/* Left decorative blocks — desktop only, low opacity */}

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Hanken_Grotesk, JetBrains_Mono } from "next/font/google";
+
+import { APP_NAME } from "@/lib/brand";
 import "./globals.css";
 
 const hankenGrotesk = Hanken_Grotesk({
@@ -15,8 +17,15 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Campaign Operations Tracker",
-  description: "Internal tracker for the Response Team (P&S campaigns).",
+  title: {
+    default: APP_NAME,
+    template: `%s • ${APP_NAME}`,
+  },
+  description: "Internal campaign operations platform for digital advertising teams.",
+  applicationName: APP_NAME,
+  appleWebApp: {
+    title: APP_NAME,
+  },
 };
 
 export default function RootLayout({

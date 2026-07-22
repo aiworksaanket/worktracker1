@@ -1,4 +1,10 @@
+import type { Metadata } from "next";
+
 import { PageHeader } from "@/components/page-header";
+
+export const metadata: Metadata = {
+  title: "Campaign Builder",
+};
 
 export default function CampaignBuilderLayout({
   children,

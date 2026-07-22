@@ -262,7 +262,7 @@ export async function generateTimeline(
       return {
         ok: false,
         error:
-          "No ads are currently live for the selected filters. Move items to Live in the Work Tracker, then generate again.",
+          "No ads are currently live for the selected filters. Move items to Live in Tracker, then generate again.",
       };
     }
 
@@ -294,7 +294,7 @@ export async function generateTimeline(
       return {
         ok: false,
         error:
-          "No currently live ads match the selected date range. Try widening the range or updating statuses in the Work Tracker.",
+          "No currently live ads match the selected date range. Try widening the range or updating statuses in Tracker.",
       };
     }
 

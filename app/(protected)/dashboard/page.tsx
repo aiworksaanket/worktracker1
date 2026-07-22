@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
 
 import { createClient } from "@/lib/supabase/server";
 import { DashboardClient } from "@/components/dashboard-client";
@@ -13,6 +14,10 @@ import type {
   PendingCreativeDetail,
   TypeRegionMeta,
 } from "@/lib/pending-creative-requirements";
+
+export const metadata: Metadata = {
+  title: "Dashboard",
+};
 
 // ── Local DB row types ────────────────────────────────────────────────────────
 

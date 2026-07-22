@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_NAME } from "@/lib/brand";
 import type { PacingConnectionValidationReport } from "@/lib/pacing-sync/validate-connection";
 
 type Props = {
@@ -70,7 +71,7 @@ export function PacingValidationReport({ report }: Props) {
         </p>
         <p className="text-xs text-muted-foreground">
           Sheet formula columns (Pacing %, Days Remaining, etc.) are ignored;
-          pacing math runs in Work Tracker.
+          pacing math runs in {APP_NAME}.
         </p>
       </div>
 

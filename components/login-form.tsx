@@ -12,6 +12,7 @@ import {
   setRememberedEmail,
   setSessionOnlyCookie,
 } from "@/lib/auth/remember-me";
+import { APP_NAME } from "@/lib/brand";
 import { createLoginClient } from "@/lib/supabase/login-client";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -74,14 +75,14 @@ export function LoginForm() {
           <div className="flex items-center gap-3">
             <Image
               src="/worktracker-logo.png"
-              alt="Work Tracker"
+              alt={APP_NAME}
               width={52}
               height={52}
               priority
               className="h-[52px] w-[52px] shrink-0 object-contain"
             />
-            <span className="text-[30px] font-semibold leading-tight text-foreground">
-              Work Tracker
+            <span className="whitespace-nowrap text-[26px] font-semibold leading-tight tracking-tight text-foreground sm:text-[30px]">
+              {APP_NAME}
             </span>
           </div>
         </div>

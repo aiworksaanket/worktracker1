@@ -1159,7 +1159,7 @@ export function CampaignTypeBuilder({
 
       if (!result.ok) {
         setGenerateError(
-          `Template saved, but Work Tracker sync failed: ${result.error}`,
+          `Template saved, but Tracker sync failed: ${result.error}`,
         );
         setShowGenerateDialog(false);
         return;
@@ -1205,7 +1205,7 @@ export function CampaignTypeBuilder({
       if (!syncResult.ok) {
         setIsSaving(false);
         setSaveError(
-          `Template saved, but Work Tracker sync failed: ${syncResult.error}`,
+          `Template saved, but Tracker sync failed: ${syncResult.error}`,
         );
         return;
       }
