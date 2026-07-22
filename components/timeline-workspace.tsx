@@ -4,6 +4,7 @@ import { useMemo, useReducer, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
+import { campaignTypeNavLabel } from "@/lib/campaign-type-label";
 import { EmptyState } from "@/components/empty-state";
 import { InlineAlert } from "@/components/inline-alert";
 import { Button, filterButtonVariants } from "@/components/ui/button";
@@ -53,10 +54,6 @@ type Props = {
   validNameplates: string[];
   /** Region names from the DB library, e.g. ["PAC","CEN","ATL","VTDA","BCITDA"]. */
   validRegions: string[];
-  /** Campaign type from sidebar URL (?type=). Falls back to first available type. */
-  initialCampaignType?: string;
-  /** Latest campaign for the selected type — preselected instead of "All campaigns". */
-  initialCampaignId?: string;
 };
 
 // ─── Undo / Redo history reducer ──────────────────────────────────────────────
@@ -69,6 +66,7 @@ type HistoryState = {
 
 type HistoryAction =
   | { type: "INIT"; report: TimelineReport }
+  | { type: "CLEAR" }
   | { type: "MUTATE"; fn: (draft: TimelineReport) => void }
   | { type: "UNDO" }
   | { type: "REDO" };
@@ -77,6 +75,9 @@ function historyReducer(state: HistoryState, action: HistoryAction): HistoryStat
   switch (action.type) {
     case "INIT":
       return { past: [], present: action.report, future: [] };
+
+    case "CLEAR":
+      return { past: [], present: null, future: [] };
 
     case "MUTATE": {
       if (!state.present) return state;
@@ -160,31 +161,15 @@ export function TimelineWorkspace({
   validLanguages,
   validNameplates,
   validRegions,
-  initialCampaignType,
-  initialCampaignId,
 }: Props) {
-  // ── Filters ─────────────────────────────────────────────────────────────────
-  const resolvedType =
-    initialCampaignType && campaignTypes.includes(initialCampaignType)
-      ? initialCampaignType
-      : (campaignTypes[0] ?? "");
-  const resolvedCampaignId =
-    initialCampaignId &&
-    campaigns.some(
-      (c) => c.id === initialCampaignId && c.campaignType === resolvedType
-    )
-      ? initialCampaignId
-      : (campaigns.find((c) => c.campaignType === resolvedType)?.id ?? "");
-  const [campaignType, setCampaignType] = useState<string>(resolvedType);
-  const [campaignId, setCampaignId] = useState<string>(resolvedCampaignId);
+  // Campaign type is page-local — selected from the Campaign dropdown (not URL/sidebar).
+  const initialType = campaignTypes[0] ?? "";
+  const [campaignType, setCampaignType] = useState<string>(initialType);
+  const [campaignId, setCampaignId] = useState<string>(
+    () => campaigns.find((c) => c.campaignType === initialType)?.id ?? ""
+  );
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
-  const [prevInitialType, setPrevInitialType] = useState(resolvedType);
-  if (resolvedType !== prevInitialType) {
-    setPrevInitialType(resolvedType);
-    setCampaignType(resolvedType);
-    setCampaignId(resolvedCampaignId);
-  }
 
   // ── Report + history ─────────────────────────────────────────────────────────
   const [histState, dispatch] = useReducer(historyReducer, {
@@ -222,10 +207,25 @@ export function TimelineWorkspace({
   const [highlightedField, setHighlightedField] = useState<ValidationLocation["field"] | null>(null);
 
   // ── Derived ──────────────────────────────────────────────────────────────────
-  const campaignsForType = useMemo(
-    () => campaigns.filter((c) => c.campaignType === campaignType),
-    [campaigns, campaignType]
-  );
+  function resetGeneratedState() {
+    dispatch({ type: "CLEAR" });
+    setIsModified(false);
+    setSavedReport(null);
+    setGeneratedReport(null);
+    setError(null);
+    setShowValidation(false);
+    setEventCount(0);
+    setIsEditing(false);
+    setShowUpdateDone(false);
+  }
+
+  function handleCampaignTypeChange(nextType: string) {
+    setCampaignType(nextType);
+    setCampaignId(
+      campaigns.find((c) => c.campaignType === nextType)?.id ?? ""
+    );
+    resetGeneratedState();
+  }
 
   // Build stable Sets for the validation engine (avoid re-creating on every render).
   const librarySet = useMemo<LibrarySet>(
@@ -351,7 +351,7 @@ export function TimelineWorkspace({
   return (
     <div className="flex flex-col gap-6">
 
-      {/* ── Filters (campaign type is selected in the sidebar) ───────────── */}
+      {/* ── Filters (campaign type selected here — single Timeline page) ─ */}
       <div className="rounded-lg border border-border bg-card overflow-hidden">
         <div className="px-6 py-5">
           {/* Use padding on each control (not flex gap) so spacing survives full page reloads */}
@@ -362,18 +362,18 @@ export function TimelineWorkspace({
               </p>
             )}
 
-            {/* Campaign for the sidebar type (no "All campaigns" aggregate) */}
+            {/* Campaign type — single source of truth for which timeline to generate */}
             <div className="w-64 shrink-0 pr-6">
               <Field label="Campaign">
                 <select
-                  value={campaignId}
-                  onChange={(e) => setCampaignId(e.target.value)}
-                  disabled={campaignsForType.length === 0}
+                  value={campaignType}
+                  onChange={(e) => handleCampaignTypeChange(e.target.value)}
+                  disabled={campaignTypes.length === 0}
                   className="h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 transition-colors disabled:opacity-50"
                 >
-                  {campaignsForType.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
+                  {campaignTypes.map((typeName) => (
+                    <option key={typeName} value={typeName}>
+                      {campaignTypeNavLabel(typeName)}
                     </option>
                   ))}
                 </select>
@@ -411,7 +411,7 @@ export function TimelineWorkspace({
               <Button
                 variant="outline"
                 onClick={handleGenerate}
-                disabled={isPending || !campaignType}
+                disabled={isPending || !campaignType || !campaignId}
                 className="h-auto py-1.5"
               >
                 {isPending ? "Generating…" : "Generate Timeline"}
@@ -434,7 +434,7 @@ export function TimelineWorkspace({
       {!report && !error && (
         <EmptyState
           title="No timeline generated yet"
-          description="Choose a campaign type, optional campaign and date range, then click Generate Timeline to build a live in-market report."
+          description="Choose a campaign and date range, then click Generate Timeline to build a live in-market report."
         />
       )}
 

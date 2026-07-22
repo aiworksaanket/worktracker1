@@ -3,6 +3,7 @@
 import { useState, useMemo, useCallback, useTransition, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
+import { useNavigateWithProgress } from "@/components/navigation-pending";
 import {
   DndContext,
   type DragEndEvent,
@@ -881,6 +882,7 @@ export function CampaignTypeBuilder({
   campaign,
 }: Props) {
   const router = useRouter();
+  const navigateWithProgress = useNavigateWithProgress();
   const isAdmin = userRole === "admin";
   const isCampaignMode = campaign !== undefined;
 
@@ -1167,13 +1169,13 @@ export function CampaignTypeBuilder({
       setIsDirty(false);
       setSaveSuccess(true);
       router.refresh();
-      router.push(`/campaigns/${campaign.id}`);
+      navigateWithProgress(`/campaigns/${campaign.id}`);
     } catch {
       setGenerateError("Generation failed. Please try again.");
     } finally {
       setIsGenerating(false);
     }
-  }, [campaign, campaignType.id, regions, router]);
+  }, [campaign, campaignType.id, regions, router, navigateWithProgress]);
 
   // ── Save ───────────────────────────────────────────────────────────────────
 

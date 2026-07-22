@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/client";
 import { createCampaignType } from "@/app/(protected)/campaign-types/actions";
+import { useNavigateWithProgress } from "@/components/navigation-pending";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,6 +28,7 @@ export function CampaignForm({
   onSuccess?: () => void;
 }) {
   const router = useRouter();
+  const navigateWithProgress = useNavigateWithProgress();
 
   const [name, setName] = useState("");
   const [startDate, setStartDate] = useState("");
@@ -234,7 +236,7 @@ export function CampaignForm({
     setLoading(false);
     onSuccess?.();
     // Route to the Campaign Workspace (combined template editor + generator).
-    router.push(`/campaign-builder/${newCampaign.id}`);
+    navigateWithProgress(`/campaign-builder/${newCampaign.id}`);
   }
 
   return (

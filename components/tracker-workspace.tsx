@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { campaignTodayKey, formatGoLiveDateChip } from "@/lib/go-live-date";
 import { setNavigationGuard } from "@/lib/navigation-guard";
+import { useNavigateWithProgress } from "@/components/navigation-pending";
 import { cn } from "@/lib/utils";
 import {
   GoLiveDateChangeButton,
@@ -740,6 +741,7 @@ export function TrackerWorkspace({
   regionParents,
 }: Props) {
   const router = useRouter();
+  const navigateWithProgress = useNavigateWithProgress();
   const isReadOnly = campaignStatus !== "active";
 
   // ── Region / Tactic selection ──────────────────────────────────────────────
@@ -961,7 +963,7 @@ export function TrackerWorkspace({
     if (isDirty) {
       setConfirmNavHref(href);
     } else {
-      router.push(href);
+      navigateWithProgress(href);
     }
   }
 
@@ -1405,7 +1407,9 @@ export function TrackerWorkspace({
         open={confirmNavHref !== null}
         message="You have unsaved changes. If you leave now, your changes will be lost."
         onConfirm={() => {
-          if (confirmNavHref) router.push(confirmNavHref);
+          if (confirmNavHref) {
+            navigateWithProgress(confirmNavHref, { bypassGuard: true });
+          }
           setConfirmNavHref(null);
         }}
         onCancel={() => setConfirmNavHref(null)}

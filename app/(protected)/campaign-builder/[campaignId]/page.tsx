@@ -1,10 +1,13 @@
 import { notFound, redirect } from "next/navigation";
 
+import dynamic from "next/dynamic";
+
 import { getSessionProfile } from "@/lib/auth";
+import { getGlobalLibraries } from "@/lib/data/libraries";
 import { createClient } from "@/lib/supabase/server";
 import { variantKey } from "@/lib/variants";
 import { buildTacticLangIdsForRegion } from "@/lib/tactic-languages";
-import { CampaignTypeBuilder } from "@/components/campaign-type-builder";
+import { BuilderWorkspaceLoadingSkeleton } from "@/components/skeletons/page-skeletons";
 import type {
   Campaign,
   CampaignType,
@@ -12,10 +15,16 @@ import type {
   CampaignTypeRegionLanguage,
   CampaignTypeRegionTacticLanguage,
   CampaignTypeRegionTacticNameplate,
-  Language,
-  Nameplate,
-  Tactic,
 } from "@/types/database";
+
+/** Lazy-load the heavy DnD builder client so the route shell paints sooner. */
+const CampaignTypeBuilder = dynamic(
+  () =>
+    import("@/components/campaign-type-builder").then((m) => ({
+      default: m.CampaignTypeBuilder,
+    })),
+  { loading: () => <BuilderWorkspaceLoadingSkeleton /> }
+);
 
 export default async function CampaignWorkspacePage({
   params,
@@ -26,12 +35,10 @@ export default async function CampaignWorkspacePage({
   const supabase = await createClient();
   const session = await getSessionProfile();
 
-  // ── Round 1: campaign + global libraries in parallel ─────────
+  // ── Round 1: campaign + shared libraries in parallel ─────────
   const [
     { data: campaign },
-    { data: allLanguages },
-    { data: allNameplates },
-    { data: allTactics },
+    libraries,
     { data: structureRows },
   ] = await Promise.all([
     supabase
@@ -40,30 +47,17 @@ export default async function CampaignWorkspacePage({
       .eq("id", campaignId)
       .single()
       .returns<Campaign>(),
-    supabase
-      .from("languages")
-      .select("*")
-      .eq("active", true)
-      .order("code")
-      .returns<Language[]>(),
-    supabase
-      .from("nameplates")
-      .select("*")
-      .eq("active", true)
-      .order("name")
-      .returns<Nameplate[]>(),
-    supabase
-      .from("tactics")
-      .select("*")
-      .eq("active", true)
-      .order("name")
-      .returns<Tactic[]>(),
+    getGlobalLibraries(),
     supabase
       .from("campaign_structures")
       .select("id")
       .eq("campaign_id", campaignId)
       .returns<{ id: string }[]>(),
   ]);
+
+  const allLanguages = libraries.languages;
+  const allNameplates = libraries.nameplates;
+  const allTactics = libraries.tactics;
 
   if (!campaign) notFound();
 
@@ -115,7 +109,7 @@ export default async function CampaignWorkspacePage({
     .returns<CampaignTypeRegion[]>();
 
   const regionIds = (typeRegions ?? []).map((r) => r.id);
-  const tactics = allTactics ?? [];
+  const tactics = allTactics;
 
   const [{ data: regionLangs }, { data: tacticLangs }, { data: tacticNameplates }] =
     regionIds.length > 0
@@ -187,8 +181,8 @@ export default async function CampaignWorkspacePage({
       <CampaignTypeBuilder
         campaignType={campaignType!}
         initialRegions={initialRegions}
-        allLanguages={allLanguages ?? []}
-        allNameplates={allNameplates ?? []}
+        allLanguages={allLanguages}
+        allNameplates={allNameplates}
         allTactics={tactics}
         userRole={session?.profile.role ?? "team"}
         campaign={{

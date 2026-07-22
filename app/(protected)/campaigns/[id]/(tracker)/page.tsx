@@ -1,10 +1,22 @@
+import dynamic from "next/dynamic";
 import { notFound } from "next/navigation";
 
 import { getSessionProfile } from "@/lib/auth";
+import { loadSidebarNavData } from "@/lib/nav/sidebar-data";
 import { createClient } from "@/lib/supabase/server";
-import { TrackerWorkspace, type StructureData } from "@/components/tracker-workspace";
 import { TrackerPageEnter } from "@/components/tracker-page-enter";
+import { TrackerLoadingSkeleton } from "@/components/tracker-loading-skeleton";
+import type { StructureData } from "@/components/tracker-workspace";
 import type { Campaign, Language, Nameplate, TrackerItem } from "@/types/database";
+
+/** Lazy-load DnD Tracker client — keeps initial route JS smaller. */
+const TrackerWorkspace = dynamic(
+  () =>
+    import("@/components/tracker-workspace").then((m) => ({
+      default: m.TrackerWorkspace,
+    })),
+  { loading: () => <TrackerLoadingSkeleton /> }
+);
 
 type StructureRow = {
   id: string;
@@ -15,8 +27,6 @@ type StructureRow = {
 };
 type StructureNpRow = { campaign_structure_id: string; nameplate_id: string };
 type StructureLangRow = { campaign_structure_id: string; language_id: string };
-type CampaignTypeRow = { name: string };
-type CampaignForTypeRow = { id: string; campaign_type: string };
 type RegionParentRow = { region_name: string; parent_region_name: string | null };
 
 export default async function CampaignDetailPage({
@@ -28,14 +38,15 @@ export default async function CampaignDetailPage({
   const supabase = await createClient();
   const session = await getSessionProfile();
 
-  // ── Round 1 (parallel) ────────────────────────────────────────────────────
+  // ── Round 1 (parallel) — reuse cached sidebar nav; keep full lang/np maps ──
+  // Languages/nameplates intentionally include inactive rows so existing tracker
+  // items still resolve display names (previous behavior).
   const [
     { data: campaign },
     { data: structures },
     { data: allLanguages },
     { data: allNameplates },
-    { data: activeCampaignTypes },
-    { data: allCampaignsForTypes },
+    sidebarNav,
   ] = await Promise.all([
     supabase
       .from("campaigns")
@@ -50,80 +61,57 @@ export default async function CampaignDetailPage({
       .returns<StructureRow[]>(),
     supabase.from("languages").select("*").returns<Language[]>(),
     supabase.from("nameplates").select("*").returns<Nameplate[]>(),
-    supabase
-      .from("campaign_types")
-      .select("name")
-      .eq("active", true)
-      .order("created_at", { ascending: true })
-      .returns<CampaignTypeRow[]>(),
-    supabase
-      .from("campaigns")
-      .select("id, campaign_type")
-      .order("created_at", { ascending: false })
-      .returns<CampaignForTypeRow[]>(),
+    loadSidebarNavData(),
   ]);
 
   if (!campaign) notFound();
 
   const structureIds = (structures ?? []).map((s) => s.id);
 
-  // ── Build campaign type navigation links ──────────────────────────────────
-  // Map: type name → most-recent campaign ID (campaigns are ordered desc by created_at)
-  const latestCampaignByType = new Map<string, string>();
-  for (const c of allCampaignsForTypes ?? []) {
-    if (!latestCampaignByType.has(c.campaign_type)) {
-      latestCampaignByType.set(c.campaign_type, c.id);
-    }
-  }
-  // Only show types that have at least one campaign
-  const campaignTypeLinks = (activeCampaignTypes ?? [])
-    .filter((t) => latestCampaignByType.has(t.name))
-    .map((t) => ({
-      name: t.name,
-      href: `/campaigns/${latestCampaignByType.get(t.name)}`,
-    }));
+  // Tracker type tabs — same resolution as the app sidebar (no extra queries).
+  const campaignTypeLinks = sidebarNav.tracker.map((t) => ({
+    name: t.key,
+    href: t.href,
+  }));
 
-  // ── Round 2 (parallel): structure join data + tracker items ─────────────
+  // ── Round 2 (parallel): joins + items + campaign type id ─────────────────
   const campaignTypeName = campaign.campaign_type;
 
   const [
     { data: structureNps },
     { data: structureLangs },
     { data: allTrackerItems },
-  ] = await Promise.all(
+    { data: campaignTypeRow },
+  ] = await Promise.all([
     structureIds.length > 0
-      ? [
-          supabase
-            .from("campaign_structure_nameplates")
-            .select("campaign_structure_id, nameplate_id")
-            .in("campaign_structure_id", structureIds)
-            .returns<StructureNpRow[]>(),
-          supabase
-            .from("campaign_structure_languages")
-            .select("campaign_structure_id, language_id")
-            .in("campaign_structure_id", structureIds)
-            .returns<StructureLangRow[]>(),
-          supabase
-            .from("campaign_tracker_items")
-            .select("*")
-            .in("campaign_structure_id", structureIds)
-            .returns<TrackerItem[]>(),
-        ]
-      : [
-          Promise.resolve({ data: [] as StructureNpRow[], error: null }),
-          Promise.resolve({ data: [] as StructureLangRow[], error: null }),
-          Promise.resolve({ data: [] as TrackerItem[], error: null }),
-        ]
-  );
+      ? supabase
+          .from("campaign_structure_nameplates")
+          .select("campaign_structure_id, nameplate_id")
+          .in("campaign_structure_id", structureIds)
+          .returns<StructureNpRow[]>()
+      : Promise.resolve({ data: [] as StructureNpRow[] }),
+    structureIds.length > 0
+      ? supabase
+          .from("campaign_structure_languages")
+          .select("campaign_structure_id, language_id")
+          .in("campaign_structure_id", structureIds)
+          .returns<StructureLangRow[]>()
+      : Promise.resolve({ data: [] as StructureLangRow[] }),
+    structureIds.length > 0
+      ? supabase
+          .from("campaign_tracker_items")
+          .select("*")
+          .in("campaign_structure_id", structureIds)
+          .returns<TrackerItem[]>()
+      : Promise.resolve({ data: [] as TrackerItem[] }),
+    supabase
+      .from("campaign_types")
+      .select("id")
+      .eq("name", campaignTypeName)
+      .maybeSingle(),
+  ]);
 
-  // ── Fetch region parent groupings for this campaign type ─────────────────
   const regionParents: Record<string, string | null> = {};
-  const { data: campaignTypeRow } = await supabase
-    .from("campaign_types")
-    .select("id")
-    .eq("name", campaignTypeName)
-    .maybeSingle();
-
   if (campaignTypeRow?.id) {
     const { data: typeRegions } = await supabase
       .from("campaign_type_regions")

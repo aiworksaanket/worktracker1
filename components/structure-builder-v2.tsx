@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { useNavigateWithProgress } from "@/components/navigation-pending";
 import {
   DndContext,
   type DragEndEvent,
@@ -857,6 +858,7 @@ export function StructureBuilderV2(props: Props) {
     templateRegions,
   } = props;
   const router = useRouter();
+  const navigateWithProgress = useNavigateWithProgress();
 
   const regions: RegionNode[] = templateRegions.map((r) => ({
     region: r.region,
@@ -983,13 +985,13 @@ export function StructureBuilderV2(props: Props) {
 
       setGenerateSuccess(true);
       setIsDirty(false);
-      router.push(`/campaigns/${campaign.id}`);
+      navigateWithProgress(`/campaigns/${campaign.id}`);
     } catch {
       setGenerateError("Generation failed. Please try again.");
     } finally {
       setIsGenerating(false);
     }
-  }, [campaign.id, configs, router]);
+  }, [campaign.id, configs, navigateWithProgress]);
 
   // ── Computed for workspace ──────────────────────────────────────────────────
   const currentTacticName =
@@ -1011,14 +1013,16 @@ export function StructureBuilderV2(props: Props) {
         <div className="flex gap-2">
           <Button
             size="sm"
-            onClick={() => router.push(`/campaign-builder/${campaign.id}`)}
+            onClick={() =>
+              navigateWithProgress(`/campaign-builder/${campaign.id}`)
+            }
           >
             Open Campaign Builder
           </Button>
           <Button
             variant="outline"
             size="sm"
-            onClick={() => router.push(`/campaigns/${campaign.id}`)}
+            onClick={() => navigateWithProgress(`/campaigns/${campaign.id}`)}
           >
             Back to Campaign
           </Button>

@@ -1,11 +1,13 @@
 import "server-only";
 
+import { cache } from "react";
+
 import { createClient } from "@/lib/supabase/server";
 import {
-  PACING_VIEW_CAMPAIGN_TYPE,
   PACING_VIEW_LABELS,
   PACING_VIEW_SLUGS,
 } from "@/lib/pacing/constants";
+import { campaignTypeNavLabel } from "@/lib/campaign-type-label";
 
 export type SidebarSubItemData = {
   label: string;
@@ -18,50 +20,47 @@ export type SidebarNavData = {
   dashboard: SidebarSubItemData[];
   pacing: SidebarSubItemData[];
   tracker: SidebarSubItemData[];
+  /** Always empty — Timeline has no submenu; campaign type is chosen on-page. */
   timeline: SidebarSubItemData[];
   builder: SidebarSubItemData[];
 };
 
-/** Prefer pacing display labels (ITTT July) when the DB type maps to a pacing view. */
-export function campaignTypeNavLabel(typeName: string): string {
-  const slug = Object.entries(PACING_VIEW_CAMPAIGN_TYPE).find(
-    ([, name]) => name === typeName
-  )?.[0];
-  if (slug && PACING_VIEW_LABELS[slug]) return PACING_VIEW_LABELS[slug];
-  return typeName;
-}
+export { campaignTypeNavLabel } from "@/lib/campaign-type-label";
 
 /**
  * Loads submenu targets for the app sidebar.
- * Reuses the same campaign-type → latest-campaign resolution as Tracker page tabs.
+ *
+ * What: Deduped per-request via React `cache()`; one campaigns query instead of two.
+ * Why: Layout previously blocked page streaming on fresh catalog fetches every nav.
+ * Impact: High when combined with Suspense in the protected layout.
+ *
+ * Note: Cross-request Data Cache is intentionally avoided — Supabase server
+ * clients require `cookies()`, which cannot run inside `unstable_cache`.
  */
-export async function loadSidebarNavData(): Promise<SidebarNavData> {
+export const loadSidebarNavData = cache(async (): Promise<SidebarNavData> => {
   const supabase = await createClient();
 
-  const [
-    { data: activeCampaignTypes },
-    { data: allCampaignsForTypes },
-    { data: activeCampaigns },
-  ] = await Promise.all([
-    supabase
-      .from("campaign_types")
-      .select("name")
-      .eq("active", true)
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("campaigns")
-      .select("id, campaign_type")
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("campaigns")
-      .select("campaign_type")
-      .eq("status", "active"),
-  ]);
+  const [{ data: activeCampaignTypes }, { data: allCampaigns }] =
+    await Promise.all([
+      supabase
+        .from("campaign_types")
+        .select("name")
+        .eq("active", true)
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("campaigns")
+        .select("id, campaign_type, status")
+        .order("created_at", { ascending: false }),
+    ]);
 
   const latestCampaignByType = new Map<string, string>();
-  for (const c of allCampaignsForTypes ?? []) {
+  const typesWithActive = new Set<string>();
+  for (const c of allCampaigns ?? []) {
     if (!latestCampaignByType.has(c.campaign_type)) {
       latestCampaignByType.set(c.campaign_type, c.id);
+    }
+    if (c.status === "active") {
+      typesWithActive.add(c.campaign_type);
     }
   }
 
@@ -69,9 +68,6 @@ export async function loadSidebarNavData(): Promise<SidebarNavData> {
     .map((t) => t.name)
     .filter((name) => latestCampaignByType.has(name));
 
-  const typesWithActive = new Set(
-    (activeCampaigns ?? []).map((c) => c.campaign_type)
-  );
   const dbTypeNames = (activeCampaignTypes ?? []).map((t) => t.name);
   const seen = new Set(dbTypeNames);
   const dashboardTypes = [
@@ -100,11 +96,8 @@ export async function loadSidebarNavData(): Promise<SidebarNavData> {
     key: name,
   }));
 
-  const timeline: SidebarSubItemData[] = typesWithAnyCampaign.map((name) => ({
-    label: campaignTypeNavLabel(name),
-    href: `/timeline?type=${encodeURIComponent(name)}`,
-    key: name,
-  }));
+  // Timeline is a single page; campaign type is selected in the page dropdown.
+  const timeline: SidebarSubItemData[] = [];
 
   const builder: SidebarSubItemData[] = [
     { label: "Campaign Builder", href: "/campaign-builder", key: "builder" },
@@ -116,4 +109,4 @@ export async function loadSidebarNavData(): Promise<SidebarNavData> {
   ];
 
   return { dashboard, pacing, tracker, timeline, builder };
-}
+});

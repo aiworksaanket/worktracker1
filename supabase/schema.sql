@@ -1271,3 +1271,28 @@ create policy "Admins can create campaign_tracker_items"
 -- INSERT from app code is needed or permitted.
 drop policy if exists "Authenticated can create campaign_tracker_history" on public.campaign_tracker_history;
 
+-- =============================================================================
+-- PERFORMANCE INDEXES (2026-07-22)
+-- Safe, additive indexes for Dashboard / Tracker / Timeline hot paths.
+-- =============================================================================
+
+-- Dashboard trend + Timeline live-event lookups by campaign + status + time
+create index if not exists idx_tracker_history_campaign_live_created
+  on public.campaign_tracker_history (campaign_id, created_at)
+  where new_status = 'live';
+
+-- Tracker / Dashboard: items by structure (primary join key)
+create index if not exists idx_tracker_items_structure_id
+  on public.campaign_tracker_items (campaign_structure_id);
+
+-- Sidebar + Dashboard: latest campaign per type / active campaigns by type
+create index if not exists idx_campaigns_type_created_at
+  on public.campaigns (campaign_type, created_at desc);
+
+create index if not exists idx_campaigns_status_type
+  on public.campaigns (status, campaign_type);
+
+-- Structures scoped to a campaign (Builder / Tracker / Dashboard)
+create index if not exists idx_campaign_structures_campaign_id
+  on public.campaign_structures (campaign_id);
+

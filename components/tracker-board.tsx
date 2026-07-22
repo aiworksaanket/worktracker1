@@ -14,6 +14,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { LanguageChip } from "@/components/language-chip";
+import { useNavigateWithProgress } from "@/components/navigation-pending";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { HistoryModal } from "@/components/history-modal";
@@ -246,6 +247,7 @@ export function TrackerBoard({
   backHref?: string;
 }) {
   const router = useRouter();
+  const navigateWithProgress = useNavigateWithProgress();
 
   const isReadOnly = campaignStatus !== "active";
 
@@ -316,7 +318,7 @@ export function TrackerBoard({
     if (isDirty) {
       setConfirmNav(true);
     } else {
-      router.push(backHref);
+      navigateWithProgress(backHref);
     }
   }
 
@@ -497,7 +499,9 @@ export function TrackerBoard({
       <ConfirmDialog
         open={confirmNav}
         message="You have unsaved changes. If you leave now, your changes will be lost."
-        onConfirm={() => router.push(backHref)}
+        onConfirm={() =>
+          navigateWithProgress(backHref, { bypassGuard: true })
+        }
         onCancel={() => setConfirmNav(false)}
       />
 

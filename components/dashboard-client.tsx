@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
+import { useLocationSearchParam } from "@/lib/client-location";
 import type { PacingDashboardCardData } from "@/lib/pacing/dashboard-summary";
 import {
   OVERALL,
@@ -38,8 +39,6 @@ type Props = {
   tacticOrder: string[];
   regionOrder: string[];
   pacingSummaries: PacingDashboardCardData[];
-  /** Scope from URL (?type=) — OVERALL when absent / invalid. */
-  initialScope?: string;
 };
 
 // Donut / legend — red = completed (Live), grey = pending workload.
@@ -58,12 +57,11 @@ export function DashboardClient({
   tacticOrder,
   regionOrder,
   pacingSummaries,
-  initialScope = OVERALL,
 }: Props) {
+  // Scope is URL-driven (incl. shallow ?type= switches) against already-loaded items.
+  const urlType = useLocationSearchParam("type");
   const scope =
-    initialScope === OVERALL || types.includes(initialScope)
-      ? initialScope
-      : OVERALL;
+    urlType && types.includes(urlType) ? urlType : OVERALL;
 
   const scoped = useMemo(() => filterItems(items, scope), [items, scope]);
   const overall = useMemo(() => calculateOverallStats(scoped), [scoped]);

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Blocks,
   ChartLine,
@@ -17,9 +17,20 @@ import {
 
 import { cn } from "@/lib/utils";
 import { requestNavigation } from "@/lib/navigation-guard";
+import {
+  isSamePathQueryChange,
+  useLocationHref,
+  useLocationSearchParam,
+  useShallowQueryNavigate,
+} from "@/lib/client-location";
 import type { SidebarNavData, SidebarSubItemData } from "@/lib/nav/sidebar-data";
 import { Button } from "@/components/ui/button";
 import { LogoutButton } from "@/components/logout-button";
+import { NavigationProgress } from "@/components/navigation-progress";
+import {
+  normalizeNavHref,
+  useNavigationPending,
+} from "@/components/navigation-pending";
 import type { Profile } from "@/types/database";
 
 type Props = {
@@ -59,18 +70,6 @@ function isPacingSubActive(item: SidebarSubItemData, pathname: string): boolean 
 
 function isTrackerSubActive(item: SidebarSubItemData, pathname: string): boolean {
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
-}
-
-function isTimelineSubActive(
-  item: SidebarSubItemData,
-  pathname: string,
-  typeParam: string | null,
-  fallbackTypeKey: string | null
-): boolean {
-  if (pathname !== "/timeline") return false;
-  const activeType = typeParam ?? fallbackTypeKey;
-  if (!activeType) return false;
-  return activeType === item.key;
 }
 
 function isBuilderSubActive(item: SidebarSubItemData, pathname: string): boolean {
@@ -121,7 +120,7 @@ function buildSections(nav: SidebarNavData): SectionDef[] {
       href: "/timeline",
       icon: List,
       match: (p) => p === "/timeline" || p.startsWith("/timeline/"),
-      children: nav.timeline,
+      children: [],
     },
     {
       id: "builder",
@@ -139,8 +138,7 @@ function isSubActive(
   sectionId: SectionId,
   item: SidebarSubItemData,
   pathname: string,
-  typeParam: string | null,
-  timelineFallbackKey: string | null
+  typeParam: string | null
 ): boolean {
   switch (sectionId) {
     case "dashboard":
@@ -150,7 +148,7 @@ function isSubActive(
     case "tracker":
       return isTrackerSubActive(item, pathname);
     case "timeline":
-      return isTimelineSubActive(item, pathname, typeParam, timelineFallbackKey);
+      return false;
     case "builder":
       return isBuilderSubActive(item, pathname);
   }
@@ -160,14 +158,21 @@ function SidebarNav({
   nav,
   pathname,
   typeParam,
+  currentHref,
+  pendingHref,
+  onPendingNavigate,
   onNavigate,
 }: {
   nav: SidebarNavData;
   pathname: string;
   typeParam: string | null;
+  currentHref: string;
+  pendingHref: string | null;
+  onPendingNavigate: (href: string | null) => void;
   onNavigate?: () => void;
 }) {
   const router = useRouter();
+  const shallowNavigate = useShallowQueryNavigate();
   const sections = useMemo(() => buildSections(nav), [nav]);
 
   const activeSectionId = useMemo(
@@ -175,7 +180,7 @@ function SidebarNav({
     [sections, pathname]
   );
 
-  const timelineFallbackKey = nav.timeline[0]?.key ?? null;
+  const pendingPath = pendingHref?.split("?")[0] ?? null;
 
   const [expandedId, setExpandedId] = useState<SectionId | null>(
     activeSectionId
@@ -186,17 +191,73 @@ function SidebarNav({
     setExpandedId(activeSectionId);
   }
 
+  function markPending(href: string) {
+    const normalized = normalizeNavHref(href);
+    if (normalized === currentHref) return;
+    onPendingNavigate(normalized);
+  }
+
+  /**
+   * Same-path ?type= → shallow history update (no RSC / skeleton).
+   * Cross-route → normal Next navigation (loading.tsx may show).
+   */
   function navigateTo(href: string) {
     if (!requestNavigation(href)) return;
+    const normalized = normalizeNavHref(href);
+
+    if (isSamePathQueryChange(currentHref, normalized)) {
+      markPending(normalized);
+      onNavigate?.();
+      // Paint progress bar first, then apply the URL/content update.
+      requestAnimationFrame(() => {
+        shallowNavigate(normalized);
+      });
+      return;
+    }
+
+    if (normalized === currentHref) return;
+    markPending(normalized);
     onNavigate?.();
     router.push(href);
+  }
+
+  function onSubLinkClick(
+    e: React.MouseEvent<HTMLAnchorElement>,
+    href: string,
+    sectionId: SectionId
+  ) {
+    if (!requestNavigation(href)) {
+      e.preventDefault();
+      return;
+    }
+    const normalized = normalizeNavHref(href);
+    const nextPath = normalized.split("?")[0];
+
+    // Same route: always shallow so Next never remounts Suspense skeletons.
+    if (nextPath === pathname) {
+      e.preventDefault();
+      if (normalized === currentHref) return;
+      markPending(normalized);
+      setExpandedId(sectionId);
+      onNavigate?.();
+      requestAnimationFrame(() => {
+        shallowNavigate(normalized);
+      });
+      return;
+    }
+
+    markPending(normalized);
+    setExpandedId(sectionId);
+    onNavigate?.();
   }
 
   return (
     <nav className="flex flex-1 flex-col overflow-y-auto px-0 py-2">
       {sections.map((section) => {
         const Icon = section.icon;
-        const sectionActive = section.match(pathname);
+        const sectionPending =
+          !!pendingPath && section.match(pendingPath);
+        const sectionActive = section.match(pathname) || sectionPending;
         const expanded = expandedId === section.id;
         const hasChildren = section.children.length > 0;
 
@@ -217,7 +278,7 @@ function SidebarNav({
               <button
                 type="button"
                 onClick={() => {
-                  if (expanded && sectionActive) {
+                  if (expanded && section.match(pathname) && !pendingHref) {
                     setExpandedId(null);
                     return;
                   }
@@ -228,8 +289,10 @@ function SidebarNav({
                   "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-[color,background-color] duration-150 ease-out",
                   sectionActive
                     ? "bg-primary/10 text-primary"
-                    : "text-foreground hover:bg-muted/70"
+                    : "text-foreground hover:bg-muted/70",
+                  sectionPending && "opacity-90"
                 )}
+                aria-busy={sectionPending || undefined}
               >
                 <Icon className="size-[18px] shrink-0" strokeWidth={1.75} />
                 <span className="min-w-0 flex-1 truncate">{section.label}</span>
@@ -238,36 +301,34 @@ function SidebarNav({
               {hasChildren && expanded ? (
                 <ul className="relative ml-[1.35rem] mt-1 flex flex-col gap-0.5 border-l border-[#e5e7eb] py-1 pl-3">
                   {section.children.map((item) => {
-                    const active = isSubActive(
-                      section.id,
-                      item,
-                      pathname,
-                      typeParam,
-                      timelineFallbackKey
-                    );
+                    const itemPending =
+                      pendingHref === normalizeNavHref(item.href);
+                    const active =
+                      itemPending ||
+                      isSubActive(
+                        section.id,
+                        item,
+                        pathname,
+                        typeParam
+                      );
                     return (
                       <li key={`${section.id}-${item.key}`}>
                         <Link
                           href={item.href}
-                          onClick={(e) => {
-                            if (!requestNavigation(item.href)) {
-                              e.preventDefault();
-                              return;
-                            }
-                            setExpandedId(section.id);
-                            onNavigate?.();
-                          }}
+                          onClick={(e) => onSubLinkClick(e, item.href, section.id)}
                           className={cn(
                             "flex items-center gap-2.5 rounded-md py-1.5 pr-2 pl-0.5 text-sm transition-colors duration-150 ease-out",
                             active
                               ? "font-semibold text-primary"
                               : "font-medium uppercase tracking-wide text-[#9ca3af] hover:text-foreground"
                           )}
+                          aria-busy={itemPending || undefined}
                         >
                           <span
                             className={cn(
                               "size-[7px] shrink-0 rounded-full",
-                              active ? "bg-primary" : "bg-[#d1d5db]"
+                              active ? "bg-primary" : "bg-[#d1d5db]",
+                              itemPending && "animate-pulse"
                             )}
                             aria-hidden
                           />
@@ -327,9 +388,18 @@ function SidebarBrand() {
 
 export function AppSidebar({ profile, nav }: Props) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const typeParam = searchParams.get("type");
+  const typeParam = useLocationSearchParam("type");
+  const currentHref = useLocationHref();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { pendingHref, setPendingHref } = useNavigationPending();
+
+  // Clear pending as soon as the destination URL is active (no artificial delay).
+  useEffect(() => {
+    if (!pendingHref) return;
+    if (currentHref === pendingHref) {
+      setPendingHref(null);
+    }
+  }, [currentHref, pendingHref, setPendingHref]);
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -342,6 +412,8 @@ export function AppSidebar({ profile, nav }: Props) {
 
   return (
     <>
+      <NavigationProgress pendingHref={pendingHref} />
+
       <div className="fixed inset-x-0 top-0 z-40 flex h-14 items-center gap-3 border-b border-border bg-card px-4 md:hidden">
         <Button
           type="button"
@@ -374,6 +446,9 @@ export function AppSidebar({ profile, nav }: Props) {
               nav={nav}
               pathname={pathname}
               typeParam={typeParam}
+              currentHref={currentHref}
+              pendingHref={pendingHref}
+              onPendingNavigate={setPendingHref}
               onNavigate={() => setMobileOpen(false)}
             />
             <SidebarFooter profile={profile} />
@@ -385,7 +460,14 @@ export function AppSidebar({ profile, nav }: Props) {
         <div className="flex h-16 shrink-0 items-center justify-center border-b border-[#e5e7eb] px-3">
           <SidebarBrand />
         </div>
-        <SidebarNav nav={nav} pathname={pathname} typeParam={typeParam} />
+        <SidebarNav
+          nav={nav}
+          pathname={pathname}
+          typeParam={typeParam}
+          currentHref={currentHref}
+          pendingHref={pendingHref}
+          onPendingNavigate={setPendingHref}
+        />
         <SidebarFooter profile={profile} />
       </aside>
     </>

@@ -1,7 +1,8 @@
+import { Suspense } from "react";
+
 import { createClient } from "@/lib/supabase/server";
 import { DashboardClient } from "@/components/dashboard-client";
 import {
-  OVERALL,
   normalizeStatus,
   isPendingCreativeWork,
   type DashItem,
@@ -52,12 +53,12 @@ function easternDayKey(iso: string): string {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-export default async function DashboardPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ type?: string }>;
-}) {
-  const { type: typeParam } = await searchParams;
+/**
+ * Dashboard data is scope-agnostic: all active campaigns are loaded once.
+ * The client reads `?type=` via useSearchParams and filters instantly — so
+ * switching Overall / ITTT / Newcomer does NOT re-run this server fetch.
+ */
+export default async function DashboardPage() {
   const supabase = await createClient();
 
   // ── Round 1: active campaigns + campaign types + template regions ──────────
@@ -98,22 +99,20 @@ export default async function DashboardPage({
     ...[...typesWithCampaigns].filter((n) => !seenDbNames.has(n)).sort(),
   ];
 
-  const initialScope =
-    typeParam && types.includes(typeParam) ? typeParam : OVERALL;
-
   if (campaigns.length === 0) {
     return (
-      <DashboardClient
-        types={types}
-        items={[]}
-        pendingDetails={[]}
-        regionMeta={[]}
-        trendCounts={[]}
-        tacticOrder={PREFERRED_TACTIC_ORDER}
-        regionOrder={[]}
-        pacingSummaries={pacingSummaries}
-        initialScope={initialScope}
-      />
+      <Suspense fallback={null}>
+        <DashboardClient
+          types={types}
+          items={[]}
+          pendingDetails={[]}
+          regionMeta={[]}
+          trendCounts={[]}
+          tacticOrder={PREFERRED_TACTIC_ORDER}
+          regionOrder={[]}
+          pacingSummaries={pacingSummaries}
+        />
+      </Suspense>
     );
   }
 
@@ -237,16 +236,17 @@ export default async function DashboardPage({
     .map(([bucket]) => bucket);
 
   return (
-    <DashboardClient
-      types={types}
-      items={items}
-      pendingDetails={pendingDetails}
-      regionMeta={regionMeta}
-      trendCounts={trendCounts}
-      tacticOrder={PREFERRED_TACTIC_ORDER}
-      regionOrder={regionOrder}
-      pacingSummaries={pacingSummaries}
-      initialScope={initialScope}
-    />
+    <Suspense fallback={null}>
+      <DashboardClient
+        types={types}
+        items={items}
+        pendingDetails={pendingDetails}
+        regionMeta={regionMeta}
+        trendCounts={trendCounts}
+        tacticOrder={PREFERRED_TACTIC_ORDER}
+        regionOrder={regionOrder}
+        pacingSummaries={pacingSummaries}
+      />
+    </Suspense>
   );
 }
