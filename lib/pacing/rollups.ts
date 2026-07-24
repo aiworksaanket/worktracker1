@@ -5,6 +5,7 @@ import {
   reportingRegionsForTactic,
   tacticNameToSlug,
 } from "@/lib/pacing/constants";
+import { filterPacingDisplayRegions } from "@/lib/pacing/resolve-campaign";
 import type {
   PacingCampaignRow,
   PacingRegionRollup,
@@ -18,11 +19,17 @@ export function buildRegionRollupsForTacticAccurate(
   expectedFn: (row: PacingCampaignRow) => number,
   campaignType?: string
 ): PacingRegionRollup[] {
-  const regionOrder = reportingRegionsForTactic(tacticName, campaignType);
+  const regionOrder = filterPacingDisplayRegions(
+    campaignType ?? "",
+    tacticName,
+    reportingRegionsForTactic(tacticName, campaignType)
+  );
   const eligible = rows.filter(isPacingEligible);
 
   return regionOrder.map((regionCode, index) => {
-    const regionRows = eligible.filter((r) => r.regionCode === regionCode);
+    const regionRows = eligible.filter(
+      (r) => r.regionCode.trim().toUpperCase() === regionCode
+    );
     let totalBudget = 0;
     let totalSpent = 0;
     let totalExpected = 0;

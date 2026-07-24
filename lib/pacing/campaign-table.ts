@@ -6,6 +6,10 @@ import {
 } from "@/lib/pacing/calculate";
 import { reportingRegionsForTactic } from "@/lib/pacing/constants";
 import { parseRegionCode } from "@/lib/pacing/parse";
+import {
+  filterPacingDisplayRegions,
+  shouldOmitPacingDisplayRegion,
+} from "@/lib/pacing/resolve-campaign";
 import type { PacingCampaignRow, PacingCampaignTableRow } from "@/lib/pacing/types";
 
 function formatWentLiveOn(dayKey: string | null): string {
@@ -85,11 +89,20 @@ export function buildCampaignTableRows(
   campaignType?: string,
   asOfKey = easternPacingAsOfKey()
 ): PacingCampaignTableRow[] {
-  const regionOrder = reportingRegionsForTactic(tacticName, campaignType);
+  const type = campaignType ?? "";
+  const regionOrder = filterPacingDisplayRegions(
+    type,
+    tacticName,
+    reportingRegionsForTactic(tacticName, campaignType)
+  );
   const orderIndex = new Map(regionOrder.map((code, index) => [code, index]));
 
   return rows
     .map((row) => buildCampaignTableRow(row, asOfKey))
+    // ITTT YouTube: hide VTDA/BCITDA — only PAC represents Pacific YouTube.
+    .filter(
+      (row) => !shouldOmitPacingDisplayRegion(type, tacticName, row.regionCode)
+    )
     .sort((a, b) => {
       const aOrder = orderIndex.get(a.regionCode) ?? Number.MAX_SAFE_INTEGER;
       const bOrder = orderIndex.get(b.regionCode) ?? Number.MAX_SAFE_INTEGER;

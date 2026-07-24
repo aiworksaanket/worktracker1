@@ -41,6 +41,8 @@ export const PACING_REPORTING_REGIONS: Record<string, readonly string[]> = {
   Display: ["OTDA", "SWOTDA", "NOTDA", "PRA", "VTDA", "BCITDA", "ATL"],
   "Demand Gen": ["OTDA", "SWOTDA", "NOTDA", "PRA", "VTDA", "BCITDA", "ATL"],
   Social: ["OTDA", "SWOTDA", "NOTDA", "PRA", "VTDA", "BCITDA", "ATL"],
+  // Non-ITTT YouTube uses VTDA. ITTT YouTube swaps to PAC via
+  // filterPacingDisplayRegions (omit VTDA/BCITDA, insert PAC).
   YouTube: ["OTDA", "SWOTDA", "NOTDA", "PRA", "VTDA", "ATL"],
 };
 
