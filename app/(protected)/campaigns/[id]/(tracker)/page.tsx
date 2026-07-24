@@ -73,10 +73,10 @@ export default async function CampaignDetailPage({
 
   const structureIds = (structures ?? []).map((s) => s.id);
 
-  // Tracker type tabs — same resolution as the app sidebar (no extra queries).
-  const campaignTypeLinks = sidebarNav.tracker.map((t) => ({
-    name: t.key,
-    href: t.href,
+  // Tracker history filters by campaign type name (not individual campaigns).
+  const campaignTypeLinks = sidebarNav.campaignGroups.map((g) => ({
+    name: g.typeName,
+    href: g.campaigns[0]?.href ?? "/tracker",
   }));
 
   // ── Round 2 (parallel): joins + items + campaign type id ─────────────────

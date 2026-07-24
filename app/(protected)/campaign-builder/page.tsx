@@ -250,7 +250,7 @@ function CampaignRow({
   const badge = isArchived
     ? { label: "Archived", style: "border border-border text-muted-foreground" }
     : isLocked
-    ? { label: "Locked", style: "border border-border text-muted-foreground" }
+    ? { label: "Inactive", style: "border border-border text-muted-foreground" }
     : isGenerated
     ? { label: "Generated", style: "bg-foreground/10 text-foreground" }
     : { label: "Draft", style: "border border-border text-muted-foreground" };
@@ -280,10 +280,17 @@ function CampaignRow({
       {/* ── Right: state-aware actions ───────────────────────────────────── */}
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
         {isArchived || isLocked ? (
-          /* Archived / Locked — read-only view only */
-          <Button variant="outline" nativeButton={false}
-            render={<Link href={`/campaigns/${campaign.id}`}>View Tracker</Link>}
-          />
+          /* Inactive / Archived — still openable; Inactive stays fully editable */
+          <>
+            <Button variant="outline" nativeButton={false}
+              render={<Link href={`/campaigns/${campaign.id}`}>Open Tracker</Link>}
+            />
+            {isAdmin && !isArchived && (
+              <Button variant="outline" nativeButton={false}
+                render={<Link href={`/campaign-builder/${campaign.id}`}>Edit Structure</Link>}
+              />
+            )}
+          </>
         ) : isGenerated ? (
           <Button variant="outline" nativeButton={false}
             render={<Link href={`/campaign-builder/${campaign.id}`}>Edit Structure</Link>}

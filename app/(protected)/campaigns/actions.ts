@@ -198,10 +198,10 @@ export async function generateCampaignStructures(
     if (campaignError || !campaign) {
       return { ok: false, error: "Campaign not found." };
     }
-    if (campaign.status !== "active") {
+    if (campaign.status === "archived") {
       return {
         ok: false,
-        error: "Only active campaigns can be generated.",
+        error: "Archived campaigns cannot be generated.",
       };
     }
 

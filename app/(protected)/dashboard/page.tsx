@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllPages } from "@/lib/supabase/fetch-all";
+import { loadDashboardCampaigns } from "@/lib/data/dashboard-campaigns";
 import { DashboardClient } from "@/components/dashboard-client";
 import {
   normalizeStatus,
@@ -21,7 +23,6 @@ export const metadata: Metadata = {
 
 // ── Local DB row types ────────────────────────────────────────────────────────
 
-type CampaignRow = { id: string; name: string; campaign_type: string; status: string };
 type CampaignTypeRow = { id: string; name: string };
 type TypeRegionRow = {
   campaign_type_id: string;
@@ -37,6 +38,7 @@ type StructureRow = {
   tactics: { name: string } | null;
 };
 type ItemRow = {
+  id: string;
   campaign_structure_id: string;
   status: string;
   nameplate_id: string;
@@ -59,40 +61,41 @@ function easternDayKey(iso: string): string {
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 /**
- * Dashboard data is scope-agnostic: all active campaigns are loaded once.
+ * Dashboard data is scope-agnostic: dashboard-visible campaigns load once.
  * The client reads `?type=` via useSearchParams and filters instantly — so
  * switching Overall / ITTT / Newcomer does NOT re-run this server fetch.
  */
 export default async function DashboardPage() {
   const supabase = await createClient();
 
-  // ── Round 1: active campaigns + campaign types + template regions ──────────
-  const [
-    { data: activeCampaigns },
-    { data: dbCampaignTypes },
-    { data: typeRegions },
-    pacingSummaries,
-  ] = await Promise.all([
-    supabase
-      .from("campaigns")
-      .select("id, name, campaign_type, status")
-      .eq("status", "active")
-      .order("created_at", { ascending: false })
-      .returns<CampaignRow[]>(),
-    supabase
-      .from("campaign_types")
-      .select("id, name")
-      .eq("active", true)
-      .order("created_at", { ascending: true })
-      .returns<CampaignTypeRow[]>(),
-    supabase
-      .from("campaign_type_regions")
-      .select("campaign_type_id, region_name, parent_region_name, sort_order")
-      .returns<TypeRegionRow[]>(),
-    loadPacingDashboardSummaries(supabase),
-  ]);
+  // ── Round 1: dashboard-visible campaigns (centralized helper) ─────────────
+  // Excludes Inactive campaign status AND deactivated campaign types.
+  const [campaigns, { data: dbCampaignTypes }, { data: typeRegions }] =
+    await Promise.all([
+      loadDashboardCampaigns(supabase),
+      supabase
+        .from("campaign_types")
+        .select("id, name")
+        .eq("active", true)
+        .order("created_at", { ascending: true })
+        .returns<CampaignTypeRow[]>(),
+      supabase
+        .from("campaign_type_regions")
+        .select("campaign_type_id, region_name, parent_region_name, sort_order")
+        .returns<TypeRegionRow[]>(),
+    ]);
 
-  const campaigns = activeCampaigns ?? [];
+  const { data: allCampaignTypeRows } = await supabase
+    .from("campaigns")
+    .select("campaign_type");
+  const knownCampaignTypes = [
+    ...new Set((allCampaignTypeRows ?? []).map((c) => c.campaign_type)),
+  ];
+
+  const pacingSummaries = await loadPacingDashboardSummaries(supabase, {
+    activeCampaignTypes: campaigns.map((c) => c.campaign_type),
+    knownCampaignTypes,
+  });
 
   // Selector order: DB campaign_types order (with ≥1 active campaign), then
   // legacy types present only on campaigns, sorted alphabetically.
@@ -179,23 +182,41 @@ export default async function DashboardPage() {
   const structureIds = [...structById.keys()];
 
   // ── Round 3: tracker items + go-live history (parallel) ────────────────────
-  const [{ data: trackerItems }, { data: history }] = await Promise.all([
-    structureIds.length > 0
-      ? supabase
-          .from("campaign_tracker_items")
-          .select(
-            "campaign_structure_id, status, nameplate_id, language_id, nameplates(name), languages(code)"
+  // Tracker items must be paginated: PostgREST silently caps unpaged SELECTs
+  // at ~1000 rows. With multiple campaigns this under-counts Dashboard totals
+  // (e.g. 1192 real rows → 1000 loaded → one type appears short by ~192).
+  const [{ data: trackerItems, error: trackerError }, { data: history }] =
+    await Promise.all([
+      structureIds.length > 0
+        ? fetchAllPages<ItemRow>((from, to) =>
+            supabase
+              .from("campaign_tracker_items")
+              .select(
+                "id, campaign_structure_id, status, nameplate_id, language_id, nameplates(name), languages(code)"
+              )
+              .in("campaign_structure_id", structureIds)
+              .order("id", { ascending: true })
+              .range(from, to)
+              .returns<ItemRow[]>()
           )
-          .in("campaign_structure_id", structureIds)
-          .returns<ItemRow[]>()
-      : Promise.resolve({ data: [] as ItemRow[] }),
-    supabase
-      .from("campaign_tracker_history")
-      .select("campaign_id, created_at")
-      .in("campaign_id", campaignIds)
-      .eq("new_status", "live")
-      .returns<HistoryRow[]>(),
-  ]);
+        : Promise.resolve({ data: [] as ItemRow[], error: null }),
+      supabase
+        .from("campaign_tracker_history")
+        .select("campaign_id, created_at")
+        .in("campaign_id", campaignIds)
+        .eq("new_status", "live")
+        .returns<HistoryRow[]>(),
+    ]);
+
+  if (trackerError) {
+    console.error("[dashboard] failed to load tracker items", trackerError);
+  }
+
+  console.info("[dashboard] aggregation scope", {
+    campaigns: campaigns.map((c) => c.name),
+    structureCount: structureIds.length,
+    trackerItemCount: trackerItems.length,
+  });
 
   // ── Flatten tracker items into DashItem[] + pending creative detail rows ───
   const items: DashItem[] = [];

@@ -6,14 +6,25 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Blocks,
   ChartLine,
+  ChevronDown,
   ClipboardList,
   Gauge,
   LayoutDashboard,
   List,
   Menu,
+  Shield,
   X,
   type LucideIcon,
 } from "lucide-react";
+
+/**
+ * Tracker submenu presentation.
+ *
+ * `false` (current): flat list — one nav item per campaign type (links to the
+ * newest campaign of that type). Matches Dashboard submenu styling.
+ * `true` (future): collapsible type folders with every campaign as a child.
+ */
+const TRACKER_NESTED_NAV = false;
 
 import { APP_NAME } from "@/lib/brand";
 import { cn } from "@/lib/utils";
@@ -24,7 +35,11 @@ import {
   useLocationSearchParam,
   useShallowQueryNavigate,
 } from "@/lib/client-location";
-import type { SidebarNavData, SidebarSubItemData } from "@/lib/nav/sidebar-data";
+import type {
+  SidebarCampaignGroup,
+  SidebarNavData,
+  SidebarSubItemData,
+} from "@/lib/nav/sidebar-data";
 import { Button } from "@/components/ui/button";
 import { LogoutButton } from "@/components/logout-button";
 import { NavigationProgress } from "@/components/navigation-progress";
@@ -44,7 +59,8 @@ type SectionId =
   | "pacing"
   | "tracker"
   | "timeline"
-  | "builder";
+  | "builder"
+  | "administration";
 
 type SectionDef = {
   id: SectionId;
@@ -52,8 +68,27 @@ type SectionDef = {
   href: string;
   icon: LucideIcon;
   match: (pathname: string) => boolean;
+  /** Flat children (dashboard, pacing, tracker-flat, builder, future admin). */
   children: SidebarSubItemData[];
+  /**
+   * Full type → campaigns tree for Tracker. Used when TRACKER_NESTED_NAV is
+   * enabled; otherwise flattened into `children` for a Dashboard-style list.
+   */
+  campaignGroups?: SidebarCampaignGroup[];
 };
+
+/** Flat Tracker items: type name label → newest campaign href. */
+function flatTrackerItems(
+  groups: SidebarCampaignGroup[]
+): SidebarSubItemData[] {
+  return groups
+    .filter((g) => g.campaigns.length > 0)
+    .map((g) => ({
+      label: g.typeName,
+      href: g.campaigns[0].href,
+      key: g.campaigns[0].id,
+    }));
+}
 
 function isDashboardSubActive(
   item: SidebarSubItemData,
@@ -66,10 +101,6 @@ function isDashboardSubActive(
 }
 
 function isPacingSubActive(item: SidebarSubItemData, pathname: string): boolean {
-  return pathname === item.href || pathname.startsWith(`${item.href}/`);
-}
-
-function isTrackerSubActive(item: SidebarSubItemData, pathname: string): boolean {
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
@@ -88,8 +119,19 @@ function isBuilderSubActive(item: SidebarSubItemData, pathname: string): boolean
   );
 }
 
+function isCampaignActive(campaignId: string, pathname: string): boolean {
+  return (
+    pathname === `/campaigns/${campaignId}` ||
+    pathname.startsWith(`/campaigns/${campaignId}/`)
+  );
+}
+
 function buildSections(nav: SidebarNavData): SectionDef[] {
-  return [
+  const firstCampaignHref =
+    nav.campaignGroups.find((g) => g.campaigns.length > 0)?.campaigns[0]
+      ?.href ?? "/tracker";
+
+  const sections: SectionDef[] = [
     {
       id: "dashboard",
       label: "Dashboard",
@@ -109,11 +151,13 @@ function buildSections(nav: SidebarNavData): SectionDef[] {
     {
       id: "tracker",
       label: "Tracker",
-      // First campaign type in nav order (e.g. ITTT July), not globally newest.
-      href: nav.tracker[0]?.href ?? "/tracker",
+      href: firstCampaignHref,
       icon: ClipboardList,
       match: (p) => p === "/tracker" || p.startsWith("/campaigns/"),
-      children: nav.tracker,
+      children: TRACKER_NESTED_NAV
+        ? []
+        : flatTrackerItems(nav.campaignGroups),
+      campaignGroups: TRACKER_NESTED_NAV ? nav.campaignGroups : undefined,
     },
     {
       id: "timeline",
@@ -133,9 +177,24 @@ function buildSections(nav: SidebarNavData): SectionDef[] {
       children: nav.builder,
     },
   ];
+
+  // Future Administration module — render only when nav data is populated.
+  if (nav.administration.length > 0) {
+    sections.push({
+      id: "administration",
+      label: "Administration",
+      href: nav.administration[0]?.href ?? "/administration",
+      icon: Shield,
+      match: (p) =>
+        p === "/administration" || p.startsWith("/administration/"),
+      children: nav.administration,
+    });
+  }
+
+  return sections;
 }
 
-function isSubActive(
+function isFlatSubActive(
   sectionId: SectionId,
   item: SidebarSubItemData,
   pathname: string,
@@ -147,11 +206,13 @@ function isSubActive(
     case "pacing":
       return isPacingSubActive(item, pathname);
     case "tracker":
-      return isTrackerSubActive(item, pathname);
-    case "timeline":
-      return false;
+      return isCampaignActive(item.key, pathname);
     case "builder":
       return isBuilderSubActive(item, pathname);
+    case "administration":
+      return pathname === item.href || pathname.startsWith(`${item.href}/`);
+    default:
+      return false;
   }
 }
 
@@ -181,6 +242,15 @@ function SidebarNav({
     [sections, pathname]
   );
 
+  const activeCampaignType = useMemo(() => {
+    for (const group of nav.campaignGroups) {
+      if (group.campaigns.some((c) => isCampaignActive(c.id, pathname))) {
+        return group.typeName;
+      }
+    }
+    return null;
+  }, [nav.campaignGroups, pathname]);
+
   const pendingPath = pendingHref?.split("?")[0] ?? null;
 
   const [expandedId, setExpandedId] = useState<SectionId | null>(
@@ -192,16 +262,38 @@ function SidebarNav({
     setExpandedId(activeSectionId);
   }
 
+  const [expandedTypes, setExpandedTypes] = useState<Set<string>>(() =>
+    activeCampaignType ? new Set([activeCampaignType]) : new Set()
+  );
+  const [prevActiveCampaignType, setPrevActiveCampaignType] =
+    useState(activeCampaignType);
+  if (activeCampaignType !== prevActiveCampaignType) {
+    setPrevActiveCampaignType(activeCampaignType);
+    if (activeCampaignType) {
+      setExpandedTypes((prev) => {
+        if (prev.has(activeCampaignType)) return prev;
+        const next = new Set(prev);
+        next.add(activeCampaignType);
+        return next;
+      });
+    }
+  }
+
+  function toggleType(typeName: string) {
+    setExpandedTypes((prev) => {
+      const next = new Set(prev);
+      if (next.has(typeName)) next.delete(typeName);
+      else next.add(typeName);
+      return next;
+    });
+  }
+
   function markPending(href: string) {
     const normalized = normalizeNavHref(href);
     if (normalized === currentHref) return;
     onPendingNavigate(normalized);
   }
 
-  /**
-   * Same-path ?type= → shallow history update (no RSC / skeleton).
-   * Cross-route → normal Next navigation (loading.tsx may show).
-   */
   function navigateTo(href: string) {
     if (!requestNavigation(href)) return;
     const normalized = normalizeNavHref(href);
@@ -209,7 +301,6 @@ function SidebarNav({
     if (isSamePathQueryChange(currentHref, normalized)) {
       markPending(normalized);
       onNavigate?.();
-      // Paint progress bar first, then apply the URL/content update.
       requestAnimationFrame(() => {
         shallowNavigate(normalized);
       });
@@ -234,7 +325,6 @@ function SidebarNav({
     const normalized = normalizeNavHref(href);
     const nextPath = normalized.split("?")[0];
 
-    // Same route: always shallow so Next never remounts Suspense skeletons.
     if (nextPath === pathname) {
       e.preventDefault();
       if (normalized === currentHref) return;
@@ -260,14 +350,16 @@ function SidebarNav({
           !!pendingPath && section.match(pendingPath);
         const sectionActive = section.match(pathname) || sectionPending;
         const expanded = expandedId === section.id;
-        const hasChildren = section.children.length > 0;
+        const hasFlatChildren = section.children.length > 0;
+        const hasCampaignGroups =
+          (section.campaignGroups?.length ?? 0) > 0;
+        const hasChildren = hasFlatChildren || hasCampaignGroups;
 
         return (
           <div
             key={section.id}
             className="relative border-b border-[#e5e7eb] last:border-b-0"
           >
-            {/* Active section left rail — matches reference sidebar marker */}
             {sectionActive ? (
               <span
                 className="absolute top-2 bottom-2 left-0 z-10 w-[3px] rounded-r-sm bg-primary"
@@ -294,19 +386,20 @@ function SidebarNav({
                   sectionPending && "opacity-90"
                 )}
                 aria-busy={sectionPending || undefined}
+                aria-expanded={hasChildren ? expanded : undefined}
               >
                 <Icon className="size-[18px] shrink-0" strokeWidth={1.75} />
                 <span className="min-w-0 flex-1 truncate">{section.label}</span>
               </button>
 
-              {hasChildren && expanded ? (
+              {hasFlatChildren && expanded ? (
                 <ul className="relative ml-[1.35rem] mt-1 flex flex-col gap-0.5 border-l border-[#e5e7eb] py-1 pl-3">
                   {section.children.map((item) => {
                     const itemPending =
                       pendingHref === normalizeNavHref(item.href);
                     const active =
                       itemPending ||
-                      isSubActive(
+                      isFlatSubActive(
                         section.id,
                         item,
                         pathname,
@@ -316,12 +409,14 @@ function SidebarNav({
                       <li key={`${section.id}-${item.key}`}>
                         <Link
                           href={item.href}
-                          onClick={(e) => onSubLinkClick(e, item.href, section.id)}
+                          onClick={(e) =>
+                            onSubLinkClick(e, item.href, section.id)
+                          }
                           className={cn(
                             "flex items-center gap-2.5 rounded-md py-1.5 pr-2 pl-0.5 text-sm transition-colors duration-150 ease-out",
                             active
                               ? "font-semibold text-primary"
-                              : "font-medium uppercase tracking-wide text-[#9ca3af] hover:text-foreground"
+                              : "font-medium text-[#9ca3af] hover:text-foreground"
                           )}
                           aria-busy={itemPending || undefined}
                         >
@@ -339,6 +434,88 @@ function SidebarNav({
                     );
                   })}
                 </ul>
+              ) : null}
+
+              {hasCampaignGroups && expanded ? (
+                <div className="relative ml-[1.35rem] mt-1 flex flex-col gap-0.5 py-1 pl-3">
+                  {section.campaignGroups!.map((group) => {
+                    const typeOpen = expandedTypes.has(group.typeName);
+                    const typeHasActive = group.campaigns.some((c) =>
+                      isCampaignActive(c.id, pathname)
+                    );
+
+                    return (
+                      <div key={group.typeName} className="flex flex-col">
+                        <button
+                          type="button"
+                          onClick={() => toggleType(group.typeName)}
+                          className={cn(
+                            "flex w-full items-center gap-1.5 rounded-md py-1.5 pr-2 pl-0.5 text-left text-xs font-semibold tracking-wide transition-colors duration-150 ease-out",
+                            typeHasActive
+                              ? "text-primary"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                          aria-expanded={typeOpen}
+                        >
+                          <ChevronDown
+                            className={cn(
+                              "size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none",
+                              !typeOpen && "-rotate-90"
+                            )}
+                            strokeWidth={2}
+                            aria-hidden
+                          />
+                          <span className="min-w-0 flex-1 truncate">
+                            {group.typeName}
+                          </span>
+                        </button>
+
+                        {typeOpen ? (
+                          <ul className="flex flex-col gap-0.5 pl-5">
+                            {group.campaigns.map((campaign) => {
+                              const href = campaign.href;
+                              const itemPending =
+                                pendingHref === normalizeNavHref(href);
+                              const active =
+                                itemPending ||
+                                isCampaignActive(campaign.id, pathname);
+                              return (
+                                <li key={campaign.id}>
+                                  <Link
+                                    href={href}
+                                    onClick={(e) =>
+                                      onSubLinkClick(e, href, section.id)
+                                    }
+                                    className={cn(
+                                      "flex items-center gap-2.5 rounded-md py-1.5 pr-2 pl-0.5 text-sm transition-colors duration-150 ease-out",
+                                      active
+                                        ? "font-semibold text-primary"
+                                        : "font-medium text-[#9ca3af] hover:text-foreground"
+                                    )}
+                                    aria-current={active ? "page" : undefined}
+                                    aria-busy={itemPending || undefined}
+                                  >
+                                    <span
+                                      className={cn(
+                                        "size-[7px] shrink-0 rounded-full",
+                                        active ? "bg-primary" : "bg-[#d1d5db]",
+                                        itemPending && "animate-pulse"
+                                      )}
+                                      aria-hidden
+                                    />
+                                    <span className="truncate">
+                                      {campaign.name}
+                                    </span>
+                                  </Link>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
               ) : null}
             </div>
           </div>
@@ -394,7 +571,6 @@ export function AppSidebar({ profile, nav }: Props) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { pendingHref, setPendingHref } = useNavigationPending();
 
-  // Clear pending as soon as the destination URL is active (no artificial delay).
   useEffect(() => {
     if (!pendingHref) return;
     if (currentHref === pendingHref) {

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/client";
+import { DEFAULT_VARIANT } from "@/lib/variants";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -72,14 +73,19 @@ export function StructureBuilderForm({
 
     const { data: structure, error: structureError } = await supabase
       .from("campaign_structures")
-      .insert({ campaign_id: campaignId, tactic_id: tacticId, region_name: region })
+      .insert({
+        campaign_id: campaignId,
+        tactic_id: tacticId,
+        region_name: region,
+        variant: DEFAULT_VARIANT,
+      })
       .select()
       .single();
 
     if (structureError) {
       if (structureError.code === "23505") {
         setFormError(
-          "This tactic + region combination already exists for this campaign."
+          "This tactic + region + variant combination already exists for this campaign."
         );
       } else {
         setFormError(structureError.message);

@@ -20,9 +20,9 @@ export type Profile = {
 
 /**
  * Campaign lifecycle status.
- * - active: editable by team users
- * - locked: read-only (admin rules added later)
- * - archived: historical
+ * - active: editable; included in Dashboard / Overall Pacing aggregations
+ * - locked: "Inactive" — editable in Tracker/Builder; excluded from Dashboard aggregations
+ * - archived: historical read-only; excluded from Dashboard aggregations
  */
 export type CampaignStatus = "active" | "locked" | "archived";
 

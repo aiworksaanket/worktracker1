@@ -901,7 +901,9 @@ export function StructureBuilderV2(props: Props) {
   const [generateSuccess, setGenerateSuccess] = useState(false);
 
   const canGenerate =
-    userRole === "admin" && campaign.status === "active" && !generateSuccess;
+    userRole === "admin" &&
+    (campaign.status === "active" || campaign.status === "locked") &&
+    !generateSuccess;
 
   // ── Handlers ───────────────────────────────────────────────────────────────
 
@@ -1051,7 +1053,11 @@ export function StructureBuilderV2(props: Props) {
                   : "bg-muted text-muted-foreground"
               )}
             >
-              {campaign.status}
+              {campaign.status === "locked"
+                ? "Inactive"
+                : campaign.status === "archived"
+                  ? "Archived"
+                  : "Active"}
             </span>
           </div>
           <p className="text-xs text-muted-foreground">Structure Builder V2</p>

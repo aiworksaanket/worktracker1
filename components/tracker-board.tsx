@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { HistoryModal } from "@/components/history-modal";
 import { CampaignStatusSelector } from "@/components/campaign-status-selector";
+import { isCampaignTrackerReadOnly } from "@/lib/campaign-visibility";
 import type { CampaignStatus, Role } from "@/types/database";
 
 // ---------------------------------------------------------------------------
@@ -249,7 +250,7 @@ export function TrackerBoard({
   const router = useRouter();
   const navigateWithProgress = useNavigateWithProgress();
 
-  const isReadOnly = campaignStatus !== "active";
+  const isReadOnly = isCampaignTrackerReadOnly(campaignStatus);
 
   // itemId → new status for every drag that differs from the server state.
   const [statusOverrides, setStatusOverrides] = useState<
@@ -431,9 +432,8 @@ export function TrackerBoard({
       {isReadOnly && (
         <div className="rounded-lg border bg-muted px-4 py-2">
           <p className="text-sm text-muted-foreground">
-            This campaign is{" "}
-            <span className="font-medium capitalize">{campaignStatus}</span>.
-            The tracker is read-only.
+            This campaign is <span className="font-medium">Archived</span>. The
+            tracker is read-only.
           </p>
         </div>
       )}

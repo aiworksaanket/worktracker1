@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/client";
 import { createCampaignType } from "@/app/(protected)/campaign-types/actions";
+import { seedEmptyCampaignTypeTemplateFromSource } from "@/lib/copy-campaign-type-template";
+import { structureConfigKey } from "@/lib/region-structure-cleanup";
+import { DEFAULT_VARIANT } from "@/lib/variants";
 import { useNavigateWithProgress } from "@/components/navigation-pending";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -106,13 +109,14 @@ export function CampaignForm({
 
     // 2. Copy structures only when there is a source campaign.
     if (copyFromId) {
-    const { data: sourceStructures } = await supabase
-      .from("campaign_structures")
-      .select("*")
-      .eq("campaign_id", copyFromId);
+      const { data: sourceStructures } = await supabase
+        .from("campaign_structures")
+        .select("*")
+        .eq("campaign_id", copyFromId);
 
-    if (sourceStructures && sourceStructures.length > 0) {
+      if (sourceStructures && sourceStructures.length > 0) {
       // 3. Batch-insert new structures under the new campaign.
+      // Preserve every structure-defining field (including variant).
       const { data: newStructures, error: structureError } = await supabase
         .from("campaign_structures")
         .insert(
@@ -120,6 +124,7 @@ export function CampaignForm({
             campaign_id: newCampaign.id,
             tactic_id: s.tactic_id,
             region_name: s.region_name,
+            variant: s.variant?.trim() || DEFAULT_VARIANT,
           }))
         )
         .select();
@@ -131,15 +136,19 @@ export function CampaignForm({
       }
 
       if (newStructures && newStructures.length > 0) {
-        // Build source-id → new-id mapping keyed on (tactic_id, region_name),
-        // which is unique per campaign per the DB constraint.
+        // Map source → new structure by (region, tactic, variant).
         const idMapping = new Map<string, string>();
+        const newByKey = new Map(
+          newStructures.map((n) => [
+            structureConfigKey(n.region_name, n.tactic_id, n.variant),
+            n.id,
+          ])
+        );
         for (const src of sourceStructures) {
-          const ns = newStructures.find(
-            (n) =>
-              n.tactic_id === src.tactic_id && n.region_name === src.region_name
+          const newId = newByKey.get(
+            structureConfigKey(src.region_name, src.tactic_id, src.variant)
           );
-          if (ns) idMapping.set(src.id, ns.id);
+          if (newId) idMapping.set(src.id, newId);
         }
 
         const sourceIds = sourceStructures.map((s) => s.id);
@@ -231,7 +240,26 @@ export function CampaignForm({
         }
       }
     }
-    } // end hasCampaigns && copyFromId
+
+      // Campaign Builder reads the Campaign Type template (campaign_type_regions),
+      // not campaign_structures. When copying into a new/empty type, seed that
+      // template from the source campaign's type so the builder is not blank.
+      console.info("[campaign-type-copy] structures loaded", {
+        sourceCampaignId: copyFromId,
+        structureCount: sourceStructures?.length ?? 0,
+      });
+      const templateSeed = await seedEmptyCampaignTypeTemplateFromSource(
+        supabase,
+        copyFromId,
+        resolvedType
+      );
+      if (!templateSeed.ok) {
+        setError(`Template copy failed: ${templateSeed.error}`);
+        setLoading(false);
+        return;
+      }
+      console.info("[campaign-type-copy] template seed result", templateSeed);
+    } // end copyFromId
 
     setLoading(false);
     onSuccess?.();

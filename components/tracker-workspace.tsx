@@ -37,6 +37,8 @@ import {
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { HistoryModal } from "@/components/history-modal";
 import type { CampaignStatus, Role, TrackerItem } from "@/types/database";
+import { isCampaignTrackerReadOnly } from "@/lib/campaign-visibility";
+import { CampaignStatusSelector } from "@/components/campaign-status-selector";
 
 // ---------------------------------------------------------------------------
 // Shared types (exported for the server page)
@@ -742,7 +744,7 @@ export function TrackerWorkspace({
 }: Props) {
   const router = useRouter();
   const navigateWithProgress = useNavigateWithProgress();
-  const isReadOnly = campaignStatus !== "active";
+  const isReadOnly = isCampaignTrackerReadOnly(campaignStatus);
 
   // ── Region / Tactic selection ──────────────────────────────────────────────
 
@@ -1204,6 +1206,12 @@ export function TrackerWorkspace({
         title="Tracker"
         actions={
           <>
+            {userRole === "admin" && (
+              <CampaignStatusSelector
+                campaignId={campaignId}
+                currentStatus={campaignStatus}
+              />
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -1301,8 +1309,14 @@ export function TrackerWorkspace({
       {isReadOnly && (
         <InlineAlert variant="info">
           This campaign is{" "}
-          <span className="font-semibold capitalize">{campaignStatus}</span>.
-          The tracker is read-only.
+          <span className="font-semibold">Archived</span>. The tracker is
+          read-only.
+        </InlineAlert>
+      )}
+      {campaignStatus === "locked" && !isReadOnly && (
+        <InlineAlert variant="info">
+          This campaign is <span className="font-semibold">Inactive</span> and
+          is hidden from Dashboard totals. Tracker editing remains available.
         </InlineAlert>
       )}
 

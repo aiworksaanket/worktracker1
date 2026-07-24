@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { shouldShowPacingViewOnDashboard } from "@/lib/campaign-visibility";
 import { PACING_VIEW_LABELS, PACING_VIEW_SLUGS } from "@/lib/pacing/constants";
 import type { Database } from "@/types/database";
 
@@ -23,6 +24,13 @@ export type PacingDashboardCardData = {
   lastSyncAt: string | null;
 };
 
+export type PacingDashboardVisibility = {
+  /** Types with ≥1 dashboard-visible WorkTracker campaign. */
+  activeCampaignTypes: Iterable<string>;
+  /** All distinct campaign_type values on WorkTracker campaigns (any status). */
+  knownCampaignTypes: Iterable<string>;
+};
+
 function emptyCard(viewSlug: string): PacingDashboardCardData {
   return {
     viewSlug,
@@ -41,13 +49,18 @@ function emptyCard(viewSlug: string): PacingDashboardCardData {
 /**
  * Loads one campaign-type summary card per active pacing view, in
  * PACING_VIEW_SLUGS order, for the Dashboard's Campaign Spend cards.
+ *
+ * Sheet-only views (no matching WorkTracker campaign, e.g. P&S today) always
+ * show their rollup. Views that map to Builder campaigns are hidden only when
+ * every matching campaign is Inactive/Archived.
  */
 export async function loadPacingDashboardSummaries(
-  supabase: DbClient
+  supabase: DbClient,
+  visibility?: PacingDashboardVisibility
 ): Promise<PacingDashboardCardData[]> {
   const { data: views } = await supabase
     .from("pacing_views")
-    .select("id, slug, label")
+    .select("id, slug, label, campaign_type")
     .eq("active", true);
 
   if (!views || views.length === 0) {
@@ -66,6 +79,17 @@ export async function loadPacingDashboardSummaries(
   return PACING_VIEW_SLUGS.map((slug) => {
     const view = viewBySlug.get(slug);
     if (!view) return emptyCard(slug);
+
+    if (
+      visibility &&
+      !shouldShowPacingViewOnDashboard(
+        view.campaign_type,
+        visibility.activeCampaignTypes,
+        visibility.knownCampaignTypes
+      )
+    ) {
+      return { ...emptyCard(slug), viewLabel: view.label };
+    }
 
     const rollup = rollupByViewId.get(view.id);
     if (!rollup) {

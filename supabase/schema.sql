@@ -232,6 +232,11 @@ create policy "Authenticated can update nameplates"
 create unique index if not exists uniq_campaign_structures_tactic_region
   on public.campaign_structures (campaign_id, tactic_id, region_name);
 
+-- NOTE: The index above is obsolete once variant support is applied (see
+-- Phase V2 below). Fresh installs that run the full schema still create it
+-- briefly; Phase V2 drops it and replaces with uq_campaign_structure_variant.
+-- Live DBs must apply migration 20260724120000_drop_obsolete_structure_unique.
+
 -- ===========================================================================
 -- Part 5 — Campaign Structure Foundation
 --
@@ -665,6 +670,9 @@ alter table public.campaign_structures
 
 alter table public.campaign_structures
   drop constraint if exists campaign_structures_campaign_id_tactic_id_region_name_key;
+
+-- Drop the obsolete 3-column unique index (ignores variant).
+drop index if exists public.uniq_campaign_structures_tactic_region;
 
 -- Create the new four-column unique index (used by upsert onConflict).
 create unique index if not exists uq_campaign_structure_variant
