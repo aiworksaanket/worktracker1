@@ -150,8 +150,12 @@ export function PacingTacticDetailClient({
 
         <PacingTacticKpiRow summary={data.summary} />
 
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="text-sm font-semibold text-foreground">Campaign table</h3>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <h3 className="text-base font-bold tracking-tight text-foreground">
+              Detailed Campaign Pacing
+            </h3>
+          </div>
           <PacingLegend />
         </div>
 

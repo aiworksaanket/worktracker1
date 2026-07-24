@@ -20,11 +20,11 @@ export function PacingLegend() {
   ];
 
   return (
-    <div className="flex flex-wrap items-center justify-center gap-6 rounded-lg border border-border bg-card px-4 py-3 text-xs font-medium text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-muted-foreground">
       {items.map((item) => (
         <span key={item.label} className="inline-flex items-center gap-2">
           <span
-            className={`inline-block h-1.5 w-8 rounded-full ${item.swatch}`}
+            className={`inline-block size-2.5 rounded-sm ${item.swatch}`}
             aria-hidden
           />
           {item.label}
