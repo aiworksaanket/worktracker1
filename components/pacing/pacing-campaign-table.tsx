@@ -88,19 +88,10 @@ function TotalSpendBadge({
   totalSpendPct: number | null;
   className?: string;
 }) {
-  // Soft blue for typical spend; soft red only when spend is notably low.
-  const tone =
-    totalSpendPct === null
-      ? "bg-muted text-muted-foreground"
-      : totalSpendPct < 60
-        ? "bg-status-under/20 text-foreground"
-        : "bg-status-over/20 text-foreground";
-
   return (
     <span
       className={cn(
-        "inline-flex min-w-[3.25rem] items-center justify-center rounded-md px-2 py-1 text-xs font-semibold tabular-nums",
-        tone,
+        "inline-flex min-w-[3.25rem] items-center justify-center rounded-md bg-muted px-2 py-1 text-xs font-semibold tabular-nums text-muted-foreground",
         className
       )}
     >
@@ -121,12 +112,12 @@ function GroupHeader({
   return (
     <th
       className={cn(
-        "border-b border-border bg-card px-4 py-3 text-left",
+        "border-b border-border bg-card px-4 py-3.5 text-center",
         className
       )}
     >
-      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-        <Icon className="size-3.5 shrink-0 opacity-70" strokeWidth={2} />
+      <span className="inline-flex w-full items-center justify-center gap-2 text-sm font-bold uppercase tracking-[0.06em] text-foreground">
+        <Icon className="size-4 shrink-0 opacity-70" strokeWidth={2.25} />
         {label}
       </span>
     </th>
