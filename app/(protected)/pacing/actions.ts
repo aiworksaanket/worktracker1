@@ -21,6 +21,8 @@ import { validatePacingGoogleSheetConnection } from "@/lib/pacing-sync/validate-
 import type { PacingConnectionValidationReport } from "@/lib/pacing-sync/validate-connection";
 import { createClient } from "@/lib/supabase/server";
 import type { PacingOverviewData, PacingTacticDetailData } from "@/lib/pacing/types";
+import { requirePacingViewSlug } from "@/lib/validation/domain";
+import { requireTrimmed } from "@/lib/validation/primitives";
 
 export type SyncPacingViewResult =
   | {
@@ -59,8 +61,27 @@ export async function getPacingOverview(
   viewSlug: string
 ): Promise<PacingOverviewData> {
   noStore();
+  const slug = requirePacingViewSlug(viewSlug);
+  if (!slug.ok) {
+    return {
+      viewSlug: "",
+      viewLabel: "",
+      summary: {
+        totalBudget: 0,
+        amountSpent: 0,
+        overallPacingPct: null,
+        campaignCount: 0,
+        behindCount: 0,
+        onCount: 0,
+        overCount: 0,
+      },
+      tactics: [],
+      dataAsOf: null,
+      isSampleData: false,
+    };
+  }
   const supabase = await createClient();
-  return await loadPacingOverview(supabase, viewSlug);
+  return await loadPacingOverview(supabase, slug.value);
 }
 
 export async function getPacingTacticDetail(
@@ -68,8 +89,12 @@ export async function getPacingTacticDetail(
   tacticName: string
 ): Promise<PacingTacticDetailData | null> {
   noStore();
+  const slug = requirePacingViewSlug(viewSlug);
+  if (!slug.ok) return null;
+  const tactic = requireTrimmed(tacticName, "Tactic");
+  if (!tactic.ok) return null;
   const supabase = await createClient();
-  return await loadPacingTacticDetail(supabase, viewSlug, tacticName);
+  return await loadPacingTacticDetail(supabase, slug.value, tactic.value);
 }
 
 /** Latest successful sync + whether another sync is currently running. */
@@ -78,12 +103,21 @@ export async function getPacingSyncStatus(
 ): Promise<PacingSyncStatus> {
   noStore();
   const summary = getPacingConfigSummary();
+  const slug = requirePacingViewSlug(viewSlug);
+  if (!slug.ok) {
+    return {
+      configured: isPacingSyncConfigured(),
+      liveSyncEnabled: summary.liveSyncEnabled,
+      lastSuccess: null,
+      inProgress: null,
+    };
+  }
   const supabase = await createClient();
 
   const { data: view } = await supabase
     .from("pacing_views")
     .select("id")
-    .eq("slug", viewSlug)
+    .eq("slug", slug.value)
     .maybeSingle();
 
   let lastSuccess: PacingLastSyncInfo | null = null;
@@ -136,6 +170,10 @@ export async function syncPacingView(
   noStore();
   try {
     const session = await requireUser();
+    const slug = requirePacingViewSlug(viewSlug);
+    if (!slug.ok) {
+      return { ok: false, error: slug.error };
+    }
     if (!isPacingSyncConfigured()) {
       return {
         ok: false,
@@ -157,7 +195,7 @@ export async function syncPacingView(
     const { data: view, error: viewErr } = await supabase
       .from("pacing_views")
       .select("id, slug")
-      .eq("slug", viewSlug)
+      .eq("slug", slug.value)
       .maybeSingle();
 
     if (viewErr || !view) {

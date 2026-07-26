@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 
-import { createClient } from "@/lib/supabase/client";
+import { updateCampaignStatus } from "@/app/(protected)/tracker/actions";
 import type { CampaignStatus } from "@/types/database";
 import { isCampaignTrackerReadOnly } from "@/lib/campaign-visibility";
 
@@ -36,13 +37,19 @@ export function CampaignStatusSelector({
 
   async function handleChange(next: CampaignStatus) {
     if (next === status) return;
+    const previous = status;
     setSaving(true);
-    const supabase = createClient();
-    await supabase
-      .from("campaigns")
-      .update({ status: next })
-      .eq("id", campaignId);
     setStatus(next);
+
+    const result = await updateCampaignStatus(campaignId, next);
+    if (!result.ok) {
+      setStatus(previous);
+      toast.error(result.error);
+      setSaving(false);
+      return;
+    }
+
+    if (result.status) setStatus(result.status);
     setSaving(false);
     router.refresh();
   }

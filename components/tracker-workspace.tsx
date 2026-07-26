@@ -10,12 +10,12 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import type { PostgrestError } from "@supabase/supabase-js";
-
 import { toast } from "sonner";
 
-import { createClient } from "@/lib/supabase/client";
-import { toUserFacingDbError } from "@/lib/errors/map-db-error";
+import {
+  updateTrackerGoLiveDates,
+  updateTrackerItemStatuses,
+} from "@/app/(protected)/tracker/actions";
 import { campaignTodayKey, formatGoLiveDateChip } from "@/lib/go-live-date";
 import { setNavigationGuard } from "@/lib/navigation-guard";
 import { useNavigateWithProgress } from "@/components/navigation-pending";
@@ -179,16 +179,6 @@ function resolveTacticForRegion(
     return preferredTacticId;
   }
   return tactics[0]?.tacticId ?? "";
-}
-
-/** User-facing save error — technical detail stays out of the UI. */
-function humanizeSaveError(error: PostgrestError): string {
-  return toUserFacingDbError(error, "Couldn’t save some changes. Please try again.");
-}
-
-function logTrackerClientError(label: string, detail: unknown): void {
-  if (process.env.NODE_ENV === "production") return;
-  console.error(label, detail);
 }
 
 // ---------------------------------------------------------------------------
@@ -1024,19 +1014,9 @@ export function TrackerWorkspace({
 
   const handleGoLiveDateSave = useCallback(
     async (itemIds: string[], date: string) => {
-      const supabase = createClient();
-      const { error } = await supabase
-        .from("campaign_tracker_items")
-        .update({ go_live_date: date })
-        .in("id", itemIds);
-      if (error) {
-        logTrackerClientError("[tracker goLiveDateSave] failed", {
-          itemIds,
-          date,
-          code: error.code,
-          message: error.message,
-        });
-        throw new Error(humanizeSaveError(error));
+      const result = await updateTrackerGoLiveDates(campaignId, itemIds, date);
+      if (!result.ok) {
+        throw new Error(result.error);
       }
       setGoLiveDateOverrides((prev) => {
         const next = new Map(prev);
@@ -1044,7 +1024,7 @@ export function TrackerWorkspace({
         return next;
       });
     },
-    []
+    [campaignId]
   );
 
   const canEditGoLiveDate = useCallback(
@@ -1057,70 +1037,41 @@ export function TrackerWorkspace({
     if (statusOverrides.size === 0) return true;
     setIsSaving(true);
     setSaveError(null);
-    const supabase = createClient();
     const entries = Array.from(statusOverrides.entries());
     const today = campaignTodayKey();
-    const results = await Promise.all(
-      entries.map(([id, status]) => {
-        const orig = originalStatus.get(id);
-        const patch: { status: ItemStatus; go_live_date?: string | null } = {
-          status,
-        };
-        if (status === "live" && orig !== "live") {
-          patch.go_live_date = today;
-        } else if (status !== "live" && orig === "live") {
-          patch.go_live_date = null;
-        }
-        return supabase
-          .from("campaign_tracker_items")
-          .update(patch)
-          .eq("id", id)
-          .then((r) => ({ id, status, patch, error: r.error }));
-      })
+
+    const result = await updateTrackerItemStatuses(
+      campaignId,
+      entries.map(([id, status]) => ({ id, status }))
     );
-    const succeeded = results.filter((r) => !r.error);
-    const failed = results.filter((r) => r.error);
-    if (failed.length > 0) {
-      logTrackerClientError(
-        "[tracker executeSave] failed updates",
-        failed.map((f) => ({ id: f.id, code: f.error?.code, message: f.error?.message }))
-      );
-    }
-    if (succeeded.length > 0) {
-      setStatusOverrides((prev) => {
-        const next = new Map(prev);
-        for (const s of succeeded) next.delete(s.id);
-        return next;
-      });
-      setGoLiveDateOverrides((prev) => {
-        const next = new Map(prev);
-        for (const s of succeeded) {
-          const orig = originalStatus.get(s.id);
-          if (s.status === "live" && orig !== "live") {
-            next.set(s.id, today);
-          } else if (s.status !== "live" && orig === "live") {
-            next.delete(s.id);
-          }
-        }
-        return next;
-      });
-    }
-    if (failed.length > 0) {
-      const messages = [...new Set(failed.map((r) => humanizeSaveError(r.error!)))];
-      setSaveError(
-        `${failed.length} item${failed.length !== 1 ? "s" : ""} failed to save. ${messages.join(" ")}`
-      );
+
+    if (!result.ok) {
+      setSaveError(result.error);
       toast.error("Some changes couldn’t be saved");
+      setIsSaving(false);
+      return false;
     }
+
+    setStatusOverrides(new Map());
+    setGoLiveDateOverrides((prev) => {
+      const next = new Map(prev);
+      for (const [id, status] of entries) {
+        const orig = originalStatus.get(id);
+        if (status === "live" && orig !== "live") {
+          next.set(id, today);
+        } else if (status !== "live" && orig === "live") {
+          next.delete(id);
+        }
+      }
+      return next;
+    });
     setIsSaving(false);
-    if (succeeded.length > 0) {
-      toast.success(
-        `Updated ${succeeded.length} item${succeeded.length !== 1 ? "s" : ""}`
-      );
-      router.refresh();
-    }
-    return failed.length === 0;
-  }, [statusOverrides, originalStatus, router]);
+    toast.success(
+      `Updated ${entries.length} item${entries.length !== 1 ? "s" : ""}`
+    );
+    router.refresh();
+    return true;
+  }, [statusOverrides, originalStatus, router, campaignId]);
 
   // ── Switch-guard helpers ──────────────────────────────────────────────────
 

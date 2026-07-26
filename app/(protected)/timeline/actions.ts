@@ -22,6 +22,12 @@ import {
   type TimelineEvent,
   type TimelineReport,
 } from "@/lib/timeline";
+import { requireCampaignTypeName } from "@/lib/validation/domain";
+import {
+  optionalDateKey,
+  requireDateRange,
+  requireUuid,
+} from "@/lib/validation/primitives";
 
 /**
  * Campaign Timeline server actions.
@@ -131,6 +137,38 @@ export async function generateTimeline(
   noStore();
 
   try {
+    if (!filters || typeof filters !== "object") {
+      return { ok: false, error: "Invalid timeline filters." };
+    }
+
+    let campaignId: string | null = null;
+    if (filters.campaignId) {
+      const id = requireUuid(filters.campaignId, "campaign");
+      if (!id.ok) return { ok: false, error: id.error };
+      campaignId = id.value;
+    }
+
+    let campaignType = "";
+    if (filters.campaignType) {
+      const type = requireCampaignTypeName(filters.campaignType);
+      if (!type.ok) return { ok: false, error: type.error };
+      campaignType = type.value;
+    }
+
+    if (!campaignId && !campaignType) {
+      return {
+        ok: false,
+        error: "Select a campaign type or a specific campaign.",
+      };
+    }
+
+    const start = optionalDateKey(filters.startDate, "Start date");
+    if (!start.ok) return { ok: false, error: start.error };
+    const end = optionalDateKey(filters.endDate, "End date");
+    if (!end.ok) return { ok: false, error: end.error };
+    const range = requireDateRange(start.value, end.value);
+    if (!range.ok) return { ok: false, error: range.error };
+
     const supabase = await createClient();
 
     const {
@@ -145,10 +183,10 @@ export async function generateTimeline(
     let campaignQuery = supabase
       .from("campaigns")
       .select("id, name, campaign_type, start_date, end_date");
-    if (filters.campaignId) {
-      campaignQuery = campaignQuery.eq("id", filters.campaignId);
-    } else if (filters.campaignType) {
-      campaignQuery = campaignQuery.eq("campaign_type", filters.campaignType);
+    if (campaignId) {
+      campaignQuery = campaignQuery.eq("id", campaignId);
+    } else if (campaignType) {
+      campaignQuery = campaignQuery.eq("campaign_type", campaignType);
     }
     const { data: campaigns, error: campErr } = await campaignQuery.returns<
       {
@@ -166,7 +204,7 @@ export async function generateTimeline(
 
     const campaignById = new Map(campaigns.map((c) => [c.id, c]));
     const campaignIds = campaigns.map((c) => c.id);
-    const campaignType = filters.campaignType || campaigns[0].campaign_type;
+    campaignType = campaignType || campaigns[0].campaign_type;
 
     // 2. All structures for the in-scope campaigns (region + tactic source).
     const { data: structures, error: structErr } = await supabase
@@ -284,11 +322,15 @@ export async function generateTimeline(
 
     // 4. Filter live items by go_live_date range.
     let scopedLive = liveItems;
-    if (filters.startDate) {
-      scopedLive = scopedLive.filter((it) => it.go_live_date! >= filters.startDate!);
+    if (range.value.startDate) {
+      scopedLive = scopedLive.filter(
+        (it) => it.go_live_date! >= range.value.startDate!
+      );
     }
-    if (filters.endDate) {
-      scopedLive = scopedLive.filter((it) => it.go_live_date! <= filters.endDate!);
+    if (range.value.endDate) {
+      scopedLive = scopedLive.filter(
+        (it) => it.go_live_date! <= range.value.endDate!
+      );
     }
 
     if (scopedLive.length === 0) {
@@ -346,8 +388,8 @@ export async function generateTimeline(
 
     // 7. Campaign label for the title (include year after month when missing).
     const eventDayKeys = scopedLive.map((it) => it.go_live_date!);
-    const onlyCampaign = filters.campaignId
-      ? campaignById.get(filters.campaignId)
+    const onlyCampaign = campaignId
+      ? campaignById.get(campaignId)
       : campaigns.length === 1
       ? campaigns[0]
       : null;

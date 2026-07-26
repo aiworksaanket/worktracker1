@@ -11,7 +11,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 
-import { createClient } from "@/lib/supabase/client";
+import { updateTrackerItemStatuses } from "@/app/(protected)/tracker/actions";
 import { cn } from "@/lib/utils";
 import { LanguageChip } from "@/components/language-chip";
 import { useNavigateWithProgress } from "@/components/navigation-pending";
@@ -359,50 +359,28 @@ export function TrackerBoard({
     [originalStatus]
   );
 
-  // Batch save — partial save: remove successful items, keep failed ones dirty.
+  // Batch save via validated Server Action.
   const handleSave = useCallback(async () => {
     if (statusOverrides.size === 0) return;
     setIsSaving(true);
     setSaveError(null);
 
-    const supabase = createClient();
     const entries = Array.from(statusOverrides.entries());
-
-    const results = await Promise.all(
-      entries.map(([id, status]) =>
-        supabase
-          .from("campaign_tracker_items")
-          .update({ status })
-          .eq("id", id)
-          .then((r) => ({ id, error: r.error }))
-      )
+    const result = await updateTrackerItemStatuses(
+      campaignId,
+      entries.map(([id, status]) => ({ id, status }))
     );
 
-    const succeeded = results.filter((r) => !r.error);
-    const failed = results.filter((r) => r.error);
-
-    // Remove only the successfully saved items from the dirty set.
-    if (succeeded.length > 0) {
-      setStatusOverrides((prev) => {
-        const next = new Map(prev);
-        for (const s of succeeded) next.delete(s.id);
-        return next;
-      });
+    if (!result.ok) {
+      setSaveError(result.error);
+      setIsSaving(false);
+      return;
     }
 
-    if (failed.length > 0) {
-      setSaveError(
-        `${failed.length} item${failed.length !== 1 ? "s" : ""} failed to save. Please try again.`
-      );
-    }
-
+    setStatusOverrides(new Map());
     setIsSaving(false);
-
-    // Refresh server state if anything was saved (even partial).
-    if (succeeded.length > 0) {
-      router.refresh();
-    }
-  }, [statusOverrides, router]);
+    router.refresh();
+  }, [statusOverrides, router, campaignId]);
 
   return (
     <div className="flex flex-col gap-4">

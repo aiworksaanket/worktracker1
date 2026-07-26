@@ -3,12 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { createClient } from "@/lib/supabase/client";
-import { toUserFacingDbError } from "@/lib/errors/map-db-error";
+import { createCampaign } from "@/app/(protected)/campaigns/actions";
 import { createCampaignType } from "@/app/(protected)/campaign-types/actions";
-import { seedEmptyCampaignTypeTemplateFromSource } from "@/lib/copy-campaign-type-template";
-import { structureConfigKey } from "@/lib/structure-config";
-import { DEFAULT_VARIANT } from "@/lib/variants";
 import { useNavigateWithProgress } from "@/components/navigation-pending";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,6 +17,7 @@ import type { Campaign, CampaignType } from "@/types/database";
  *
  * Requires a Campaign Type selection. Optionally copies structures from an
  * existing campaign. After creation, routes to the Structure Builder V2.
+ * Persistence goes through the validated `createCampaign` Server Action.
  */
 export function CampaignForm({
   campaigns,
@@ -81,186 +78,23 @@ export function CampaignForm({
     }
 
     setLoading(true);
-    const supabase = createClient();
+    const result = await createCampaign({
+      name: name.trim(),
+      campaignType: resolvedType,
+      startDate: startDate || null,
+      endDate: endDate || null,
+      copyFromCampaignId: copyFromId,
+    });
 
-    // 1. Insert campaign row.
-    const { data: newCampaign, error: insertError } = await supabase
-      .from("campaigns")
-      .insert({
-        name: name.trim(),
-        campaign_type: resolvedType,
-        start_date: startDate || null,
-        end_date: endDate || null,
-        status: "active",
-        copied_from_campaign_id: copyFromId,
-      })
-      .select()
-      .single();
-
-    if (insertError) {
-      // 23505 = unique_violation on the campaigns.name unique constraint.
-      if (insertError.code === "23505") {
-        setError("A campaign with this name already exists.");
-      } else {
-        setError(toUserFacingDbError(insertError, "Failed to create the campaign."));
-      }
+    if (!result.ok) {
+      setError(result.error);
       setLoading(false);
       return;
     }
 
-    // 2. Copy structures only when there is a source campaign.
-    if (copyFromId) {
-      const { data: sourceStructures } = await supabase
-        .from("campaign_structures")
-        .select("*")
-        .eq("campaign_id", copyFromId);
-
-      if (sourceStructures && sourceStructures.length > 0) {
-      // 3. Batch-insert new structures under the new campaign.
-      // Preserve every structure-defining field (including variant).
-      const { data: newStructures, error: structureError } = await supabase
-        .from("campaign_structures")
-        .insert(
-          sourceStructures.map((s) => ({
-            campaign_id: newCampaign.id,
-            tactic_id: s.tactic_id,
-            region_name: s.region_name,
-            variant: s.variant?.trim() || DEFAULT_VARIANT,
-          }))
-        )
-        .select();
-
-      if (structureError) {
-        setError(toUserFacingDbError(structureError, "Structure copy failed. Please try again."));
-        setLoading(false);
-        return;
-      }
-
-      if (newStructures && newStructures.length > 0) {
-        // Map source → new structure by (region, tactic, variant).
-        const idMapping = new Map<string, string>();
-        const newByKey = new Map(
-          newStructures.map((n) => [
-            structureConfigKey(n.region_name, n.tactic_id, n.variant),
-            n.id,
-          ])
-        );
-        for (const src of sourceStructures) {
-          const newId = newByKey.get(
-            structureConfigKey(src.region_name, src.tactic_id, src.variant)
-          );
-          if (newId) idMapping.set(src.id, newId);
-        }
-
-        const sourceIds = sourceStructures.map((s) => s.id);
-
-        // 4. Fetch source languages and nameplates in parallel.
-        const [{ data: sourceLangs }, { data: sourceNps }] = await Promise.all([
-          supabase
-            .from("campaign_structure_languages")
-            .select("*")
-            .in("campaign_structure_id", sourceIds),
-          supabase
-            .from("campaign_structure_nameplates")
-            .select("*")
-            .in("campaign_structure_id", sourceIds),
-        ]);
-
-        // 5. Batch-insert new language relationships.
-        const newLangRows = (sourceLangs ?? []).flatMap((sl) => {
-          const newId = idMapping.get(sl.campaign_structure_id);
-          return newId
-            ? [{ campaign_structure_id: newId, language_id: sl.language_id }]
-            : [];
-        });
-
-        if (newLangRows.length > 0) {
-          const { error: langError } = await supabase
-            .from("campaign_structure_languages")
-            .insert(newLangRows);
-          if (langError) {
-            setError(toUserFacingDbError(langError, "Language copy failed. Please try again."));
-            setLoading(false);
-            return;
-          }
-        }
-
-        // 6. Batch-insert new nameplate relationships.
-        const newNpRows = (sourceNps ?? []).flatMap((sn) => {
-          const newId = idMapping.get(sn.campaign_structure_id);
-          return newId
-            ? [{ campaign_structure_id: newId, nameplate_id: sn.nameplate_id }]
-            : [];
-        });
-
-        if (newNpRows.length > 0) {
-          const { error: npError } = await supabase
-            .from("campaign_structure_nameplates")
-            .insert(newNpRows);
-          if (npError) {
-            setError(toUserFacingDbError(npError, "Nameplate copy failed. Please try again."));
-            setLoading(false);
-            return;
-          }
-        }
-
-        // 7. Build tracker items — one per (structure, nameplate, language).
-        // Each structure owns its own independent set of items; no deduplication.
-        const trackerRows: {
-          campaign_structure_id: string;
-          campaign_id: string;
-          nameplate_id: string;
-          language_id: string;
-          status: "pending";
-        }[] = [];
-
-        for (const npRow of newNpRows) {
-          const langsForStructure = newLangRows.filter(
-            (lr) => lr.campaign_structure_id === npRow.campaign_structure_id
-          );
-          for (const lr of langsForStructure) {
-            trackerRows.push({
-              campaign_structure_id: npRow.campaign_structure_id,
-              campaign_id: newCampaign.id,
-              nameplate_id: npRow.nameplate_id,
-              language_id: lr.language_id,
-              status: "pending",
-            });
-          }
-        }
-
-        if (trackerRows.length > 0) {
-          const { error: trackerError } = await supabase
-            .from("campaign_tracker_items")
-            .insert(trackerRows);
-          if (trackerError) {
-            setError(toUserFacingDbError(trackerError, "Tracker initialization failed. Please try again."));
-            setLoading(false);
-            return;
-          }
-        }
-      }
-    }
-
-      // Campaign Builder reads the Campaign Type template (campaign_type_regions),
-      // not campaign_structures. When copying into a new/empty type, seed that
-      // template from the source campaign's type so the builder is not blank.
-      const templateSeed = await seedEmptyCampaignTypeTemplateFromSource(
-        supabase,
-        copyFromId,
-        resolvedType
-      );
-      if (!templateSeed.ok) {
-        setError(`Template copy failed: ${templateSeed.error}`);
-        setLoading(false);
-        return;
-      }
-    } // end copyFromId
-
     setLoading(false);
     onSuccess?.();
-    // Route to the Campaign Workspace (combined template editor + generator).
-    navigateWithProgress(`/campaign-builder/${newCampaign.id}`);
+    navigateWithProgress(`/campaign-builder/${result.campaign.id}`);
   }
 
   return (

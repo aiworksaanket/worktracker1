@@ -3,8 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { createClient } from "@/lib/supabase/client";
-import { toUserFacingDbError } from "@/lib/errors/map-db-error";
+import { quickCreateLanguage } from "@/app/(protected)/campaigns/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -43,18 +42,10 @@ export function AddLanguageDialog() {
     }
 
     setLoading(true);
-    const supabase = createClient();
-    const { error: insertError } = await supabase
-      .from("languages")
-      .insert({ code: normalized });
+    const result = await quickCreateLanguage({ code: normalized });
 
-    if (insertError) {
-      // 23505 = unique_violation on languages.code.
-      setError(
-        insertError.code === "23505"
-          ? "This language already exists."
-          : toUserFacingDbError(insertError, "Failed to add language."),
-      );
+    if (!result.ok) {
+      setError(result.error);
       setLoading(false);
       return;
     }

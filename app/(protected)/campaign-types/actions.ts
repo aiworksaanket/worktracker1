@@ -10,19 +10,30 @@ import {
   failFromDb,
   toCaughtActionFailure,
 } from "@/lib/errors/action-result";
-
-/** Standard Server Action result — kept local so "use server" exports stay concrete. */
-export type ActionResult =
-  | { ok: true; id?: string }
-  | { ok: false; error: string };
 import {
   collectRemovedStructureRegionNames,
   deleteCampaignStructuresForRegions,
 } from "@/lib/region-structure-cleanup";
 import { DEFAULT_VARIANT } from "@/lib/variants";
+import {
+  optionalParentRegion,
+  requireCampaignTypeName,
+  requireRegionName,
+} from "@/lib/validation/domain";
+import {
+  requireBoolean,
+  requireInteger,
+  requireUuid,
+  requireUuidList,
+} from "@/lib/validation/primitives";
+
+/** Standard Server Action result — kept local so "use server" exports stay concrete. */
+export type ActionResult =
+  | { ok: true; id?: string }
+  | { ok: false; error: string };
 
 /**
- * Campaign Type management Server Actions (Phase 1).
+ * Campaign Type management Server Actions.
  *
  * Every action re-verifies admin authorization on the server via
  * `requireAdmin()` — independent of any UI gating — because Server Actions are
@@ -31,23 +42,18 @@ import { DEFAULT_VARIANT } from "@/lib/variants";
  * explicit application-layer guard and clean error messages (defense in depth).
  */
 
-/** Campaign type names are normalized to trimmed UPPERCASE (e.g. "ITTT"). */
-function normalizeTypeName(raw: string): string {
-  return raw.trim().toUpperCase();
-}
-
 /** Create a new campaign type. Returns the new id on success. */
 export async function createCampaignType(name: string): Promise<ActionResult> {
   try {
     await requireAdmin();
 
-    const clean = normalizeTypeName(name);
-    if (!clean) return { ok: false, error: "Campaign type name is required." };
+    const clean = requireCampaignTypeName(name);
+    if (!clean.ok) return { ok: false, error: clean.error };
 
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("campaign_types")
-      .insert({ name: clean })
+      .insert({ name: clean.value })
       .select("id")
       .single();
 
@@ -80,15 +86,18 @@ export async function renameCampaignType(
   try {
     await requireAdmin();
 
-    const clean = normalizeTypeName(name);
-    if (!clean) return { ok: false, error: "Campaign type name is required." };
+    const typeId = requireUuid(id, "campaign type");
+    if (!typeId.ok) return { ok: false, error: typeId.error };
+
+    const clean = requireCampaignTypeName(name);
+    if (!clean.ok) return { ok: false, error: clean.error };
 
     const supabase = await createClient();
 
     const { data: existing, error: fetchError } = await supabase
       .from("campaign_types")
       .select("name")
-      .eq("id", id)
+      .eq("id", typeId.value)
       .single();
 
     if (fetchError || !existing) {
@@ -96,17 +105,17 @@ export async function renameCampaignType(
     }
 
     const oldName = existing.name;
-    if (oldName === clean) return { ok: true, id };
+    if (oldName === clean.value) return { ok: true, id: typeId.value };
 
     const { error: updateError } = await supabase
       .from("campaign_types")
-      .update({ name: clean })
-      .eq("id", id);
+      .update({ name: clean.value })
+      .eq("id", typeId.value);
 
     if (updateError) {
       return failFromDb(
         updateError,
-        { action: "renameCampaignType", campaignTypeId: id },
+        { action: "renameCampaignType", campaignTypeId: typeId.value },
         updateError.code === "23505"
           ? "A campaign type with this name already exists."
           : "Failed to rename the campaign type."
@@ -116,13 +125,16 @@ export async function renameCampaignType(
     // Keep existing campaigns pointing at the renamed type.
     const { error: campaignSyncError } = await supabase
       .from("campaigns")
-      .update({ campaign_type: clean })
+      .update({ campaign_type: clean.value })
       .eq("campaign_type", oldName);
 
     if (campaignSyncError) {
       return failFromDb(
         campaignSyncError,
-        { action: "renameCampaignType.syncCampaigns", campaignTypeId: id },
+        {
+          action: "renameCampaignType.syncCampaigns",
+          campaignTypeId: typeId.value,
+        },
         "Type renamed, but updating existing campaigns failed. Please try again."
       );
     }
@@ -130,9 +142,9 @@ export async function renameCampaignType(
     revalidatePath("/campaign-builder");
     revalidatePath("/dashboard");
     revalidatePath("/");
-    return { ok: true, id };
+    return { ok: true, id: typeId.value };
   } catch (error) {
-    return toCaughtActionFailure(error, { action: "campaignTypeAction" });
+    return toCaughtActionFailure(error, { action: "renameCampaignType" });
   }
 }
 
@@ -144,22 +156,27 @@ export async function setCampaignTypeActive(
   try {
     await requireAdmin();
 
+    const typeId = requireUuid(id, "campaign type");
+    if (!typeId.ok) return { ok: false, error: typeId.error };
+    const activeFlag = requireBoolean(active, "active flag");
+    if (!activeFlag.ok) return { ok: false, error: activeFlag.error };
+
     const supabase = await createClient();
     const { error } = await supabase
       .from("campaign_types")
-      .update({ active })
-      .eq("id", id);
+      .update({ active: activeFlag.value })
+      .eq("id", typeId.value);
 
     if (error) {
       return failFromDb(
         error,
-        { action: "setCampaignTypeActive", campaignTypeId: id },
+        { action: "setCampaignTypeActive", campaignTypeId: typeId.value },
         "Failed to update campaign type status."
       );
     }
 
     revalidatePath("/campaign-builder");
-    return actionOk(id);
+    return actionOk(typeId.value);
   } catch (error) {
     return toCaughtActionFailure(error, { action: "setCampaignTypeActive" });
   }
@@ -173,12 +190,15 @@ export async function deleteCampaignType(id: string): Promise<ActionResult> {
   try {
     await requireAdmin();
 
+    const typeId = requireUuid(id, "campaign type");
+    if (!typeId.ok) return { ok: false, error: typeId.error };
+
     const supabase = await createClient();
 
     const { data: existing, error: fetchError } = await supabase
       .from("campaign_types")
       .select("name")
-      .eq("id", id)
+      .eq("id", typeId.value)
       .single();
 
     if (fetchError || !existing) {
@@ -193,7 +213,7 @@ export async function deleteCampaignType(id: string): Promise<ActionResult> {
     if (campaignsError) {
       return failFromDb(
         campaignsError,
-        { action: "deleteCampaignType", campaignTypeId: id },
+        { action: "deleteCampaignType", campaignTypeId: typeId.value },
         "Failed to load campaigns for this type."
       );
     }
@@ -206,12 +226,12 @@ export async function deleteCampaignType(id: string): Promise<ActionResult> {
     const { error: deleteError } = await supabase
       .from("campaign_types")
       .delete()
-      .eq("id", id);
+      .eq("id", typeId.value);
 
     if (deleteError) {
       return failFromDb(
         deleteError,
-        { action: "deleteCampaignType", campaignTypeId: id },
+        { action: "deleteCampaignType", campaignTypeId: typeId.value },
         "Failed to delete the campaign type."
       );
     }
@@ -250,32 +270,130 @@ export async function saveCampaignTypeTemplate(
   try {
     await requireAdmin();
 
+    const typeId = requireUuid(campaignTypeId, "campaign type");
+    if (!typeId.ok) return { ok: false, error: typeId.error };
+
+    if (campaignId !== undefined && campaignId !== null && campaignId !== "") {
+      const campId = requireUuid(campaignId, "campaign");
+      if (!campId.ok) return { ok: false, error: campId.error };
+    }
+
+    if (!Array.isArray(regions)) {
+      return { ok: false, error: "Invalid template payload." };
+    }
+    if (regions.length > 500) {
+      return { ok: false, error: "Too many regions in one save." };
+    }
+
+    // Validate the full payload before writing.
+    type ValidatedRegion = {
+      name: string;
+      parent: string | null;
+      sortOrder: number;
+      tacticLanguages: {
+        tacticId: string;
+        variant: string;
+        languageIds: string[];
+      }[];
+      tacticNameplates: {
+        tacticId: string;
+        variant: string;
+        nameplateIds: string[];
+      }[];
+    };
+    const validated: ValidatedRegion[] = [];
+
+    for (const region of regions) {
+      const rawName =
+        typeof region?.region_name === "string" ? region.region_name.trim() : "";
+      if (!rawName) continue;
+
+      const name = requireRegionName(rawName);
+      if (!name.ok) return { ok: false, error: name.error };
+
+      const parent = optionalParentRegion(region.parent_region_name);
+      if (!parent.ok) return { ok: false, error: parent.error };
+
+      const sortOrder = requireInteger(region.sort_order, "sort order");
+      if (!sortOrder.ok) return { ok: false, error: sortOrder.error };
+
+      if (!Array.isArray(region.tacticLanguages) || !Array.isArray(region.tacticNameplates)) {
+        return { ok: false, error: `Invalid tactic config for "${name.value}".` };
+      }
+
+      const tacticLanguages: ValidatedRegion["tacticLanguages"] = [];
+      for (const row of region.tacticLanguages) {
+        const tacticId = requireUuid(row?.tacticId, "tactic");
+        if (!tacticId.ok) return { ok: false, error: tacticId.error };
+        const languageIds = requireUuidList(row?.languageIds ?? [], "language");
+        if (!languageIds.ok) return { ok: false, error: languageIds.error };
+        const variant =
+          typeof row?.variant === "string" && row.variant.trim()
+            ? row.variant.trim()
+            : DEFAULT_VARIANT;
+        if (variant.length > 80) {
+          return { ok: false, error: "Variant must be 80 characters or fewer." };
+        }
+        tacticLanguages.push({
+          tacticId: tacticId.value,
+          variant,
+          languageIds: languageIds.value,
+        });
+      }
+
+      const tacticNameplates: ValidatedRegion["tacticNameplates"] = [];
+      for (const row of region.tacticNameplates) {
+        const tacticId = requireUuid(row?.tacticId, "tactic");
+        if (!tacticId.ok) return { ok: false, error: tacticId.error };
+        const nameplateIds = requireUuidList(row?.nameplateIds ?? [], "nameplate");
+        if (!nameplateIds.ok) return { ok: false, error: nameplateIds.error };
+        const variant =
+          typeof row?.variant === "string" && row.variant.trim()
+            ? row.variant.trim()
+            : DEFAULT_VARIANT;
+        if (variant.length > 80) {
+          return { ok: false, error: "Variant must be 80 characters or fewer." };
+        }
+        tacticNameplates.push({
+          tacticId: tacticId.value,
+          variant,
+          nameplateIds: nameplateIds.value,
+        });
+      }
+
+      validated.push({
+        name: name.value,
+        parent: parent.value,
+        sortOrder: sortOrder.value,
+        tacticLanguages,
+        tacticNameplates,
+      });
+    }
+
     const supabase = await createClient();
     const keptRegionNames = new Set<string>();
 
     const { data: campaignType, error: typeError } = await supabase
       .from("campaign_types")
       .select("name")
-      .eq("id", campaignTypeId)
+      .eq("id", typeId.value)
       .single();
 
     if (typeError || !campaignType) {
       return { ok: false, error: "Campaign type not found." };
     }
 
-    for (const region of regions) {
-      const name = region.region_name.trim().toUpperCase();
-      if (!name) continue;
-      keptRegionNames.add(name);
+    for (const region of validated) {
+      keptRegionNames.add(region.name);
 
       const { data: regionRow, error: regionError } = await supabase
         .from("campaign_type_regions")
         .upsert(
           {
-            campaign_type_id: campaignTypeId,
-            region_name: name,
-            parent_region_name: region.parent_region_name,
-            sort_order: region.sort_order,
+            campaign_type_id: typeId.value,
+            region_name: region.name,
+            parent_region_name: region.parent,
+            sort_order: region.sortOrder,
           },
           { onConflict: "campaign_type_id,region_name" }
         )
@@ -285,8 +403,8 @@ export async function saveCampaignTypeTemplate(
       if (regionError || !regionRow) {
         return failFromDb(
           regionError,
-          { action: "saveCampaignTypeTemplate", campaignTypeId },
-          `Failed to save region "${name}".`
+          { action: "saveCampaignTypeTemplate", campaignTypeId: typeId.value },
+          `Failed to save region "${region.name}".`
         );
       }
 
@@ -299,8 +417,8 @@ export async function saveCampaignTypeTemplate(
       if (deleteLegacyLangError) {
         return failFromDb(
           deleteLegacyLangError,
-          { action: "saveCampaignTypeTemplate", campaignTypeId },
-          `Failed to update languages for "${name}".`
+          { action: "saveCampaignTypeTemplate", campaignTypeId: typeId.value },
+          `Failed to update languages for "${region.name}".`
         );
       }
 
@@ -314,21 +432,19 @@ export async function saveCampaignTypeTemplate(
       if (clearLangError) {
         return failFromDb(
           clearLangError,
-          { action: "saveCampaignTypeTemplate", campaignTypeId },
-          `Failed to update languages for "${name}".`
+          { action: "saveCampaignTypeTemplate", campaignTypeId: typeId.value },
+          `Failed to update languages for "${region.name}".`
         );
       }
 
       const langRows = region.tacticLanguages.flatMap(
-        ({ tacticId, variant: rawVariant, languageIds }) => {
-          const vr = rawVariant?.trim() || DEFAULT_VARIANT;
-          return languageIds.map((language_id) => ({
+        ({ tacticId, variant, languageIds }) =>
+          languageIds.map((language_id) => ({
             campaign_type_region_id: regionRow.id,
             tactic_id: tacticId,
-            variant: vr,
+            variant,
             language_id,
-          }));
-        },
+          }))
       );
 
       if (langRows.length > 0) {
@@ -339,8 +455,8 @@ export async function saveCampaignTypeTemplate(
         if (insLangError) {
           return failFromDb(
             insLangError,
-            { action: "saveCampaignTypeTemplate", campaignTypeId },
-            `Failed to set languages for "${name}".`
+            { action: "saveCampaignTypeTemplate", campaignTypeId: typeId.value },
+            `Failed to set languages for "${region.name}".`
           );
         }
       }
@@ -354,21 +470,19 @@ export async function saveCampaignTypeTemplate(
       if (clearNpError) {
         return failFromDb(
           clearNpError,
-          { action: "saveCampaignTypeTemplate", campaignTypeId },
-          `Failed to update nameplates for "${name}".`
+          { action: "saveCampaignTypeTemplate", campaignTypeId: typeId.value },
+          `Failed to update nameplates for "${region.name}".`
         );
       }
 
       const npRows = region.tacticNameplates.flatMap(
-        ({ tacticId, variant: rawVariant, nameplateIds }) => {
-          const vr = rawVariant?.trim() || DEFAULT_VARIANT;
-          return nameplateIds.map((nameplate_id) => ({
+        ({ tacticId, variant, nameplateIds }) =>
+          nameplateIds.map((nameplate_id) => ({
             campaign_type_region_id: regionRow.id,
             tactic_id: tacticId,
-            variant: vr,
+            variant,
             nameplate_id,
-          }));
-        },
+          }))
       );
 
       if (npRows.length > 0) {
@@ -379,8 +493,8 @@ export async function saveCampaignTypeTemplate(
         if (insNpError) {
           return failFromDb(
             insNpError,
-            { action: "saveCampaignTypeTemplate", campaignTypeId },
-            `Failed to save nameplates for "${name}".`
+            { action: "saveCampaignTypeTemplate", campaignTypeId: typeId.value },
+            `Failed to save nameplates for "${region.name}".`
           );
         }
       }
@@ -389,12 +503,12 @@ export async function saveCampaignTypeTemplate(
     const { data: existingRegions, error: listError } = await supabase
       .from("campaign_type_regions")
       .select("id, region_name, parent_region_name")
-      .eq("campaign_type_id", campaignTypeId);
+      .eq("campaign_type_id", typeId.value);
 
     if (listError) {
       return failFromDb(
         listError,
-        { action: "saveCampaignTypeTemplate", campaignTypeId },
+        { action: "saveCampaignTypeTemplate", campaignTypeId: typeId.value },
         "Failed to load campaign type regions."
       );
     }
@@ -424,13 +538,13 @@ export async function saveCampaignTypeTemplate(
       if (deleteRegionError) {
         return failFromDb(
           deleteRegionError,
-          { action: "saveCampaignTypeTemplate", campaignTypeId },
+          { action: "saveCampaignTypeTemplate", campaignTypeId: typeId.value },
           `Failed to remove region "${row.region_name}".`
         );
       }
     }
 
-    revalidatePath(`/campaign-types/${campaignTypeId}`);
+    revalidatePath(`/campaign-types/${typeId.value}`);
     revalidatePath("/campaign-builder");
     revalidatePath("/campaign-builder", "layout");
     if (campaignId) {
@@ -440,6 +554,6 @@ export async function saveCampaignTypeTemplate(
     revalidatePath("/");
     return { ok: true };
   } catch (error) {
-    return toCaughtActionFailure(error, { action: "campaignTypeAction" });
+    return toCaughtActionFailure(error, { action: "saveCampaignTypeTemplate" });
   }
 }
