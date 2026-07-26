@@ -88,6 +88,45 @@ create policy "Users can update own profile"
   using (auth.uid() = id)
   with check (auth.uid() = id);
 
+-- Prevent role self-escalation from authenticated app sessions.
+-- service_role / SQL Editor (no JWT) can still change role. See migration
+-- 20260726091500_lock_profile_role.sql for the canonical definition.
+create or replace function public.prevent_profile_role_change_from_app()
+returns trigger
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  jwt_role text;
+begin
+  if new.role is not distinct from old.role then
+    return new;
+  end if;
+  if current_setting('app.allow_profile_role_change', true) = 'true' then
+    return new;
+  end if;
+  jwt_role := coalesce(auth.jwt() ->> 'role', '');
+  if jwt_role = 'service_role' then
+    return new;
+  end if;
+  if auth.uid() is null and jwt_role = '' then
+    return new;
+  end if;
+  raise exception 'profiles.role cannot be changed from the application session'
+    using errcode = '42501';
+end;
+$$;
+
+drop trigger if exists trg_prevent_profile_role_change_from_app on public.profiles;
+create trigger trg_prevent_profile_role_change_from_app
+  before update on public.profiles
+  for each row
+  execute function public.prevent_profile_role_change_from_app();
+
+revoke update on table public.profiles from authenticated;
+grant update (full_name) on table public.profiles to authenticated;
+
 -- NOTE: Inserts/role changes are performed by an admin via the Supabase
 -- dashboard or the service role key (which bypasses RLS). No public insert
 -- policy is defined so the `team`/`admin` role cannot be self-assigned.
@@ -628,25 +667,22 @@ alter table public.nameplates
   add column if not exists audience text;
 
 -- ===========================================================================
--- Social Workflow — approval_pending status (no schema change required)
+-- Social Workflow — approval_pending status
 --
--- campaign_tracker_items.status is plain TEXT with no CHECK constraint, so
--- the value 'approval_pending' is already accepted by the database without
--- any migration. The history trigger logs every transition automatically:
---   pending → approval_pending → live   (Social tactics)
---   pending → live                      (all other tactics)
---
--- Supported status values:
+-- Supported status values (enforced by CHECK — see migration
+-- 20260726091600_tracker_status_check.sql):
 --   pending           initial state for all items
 --   approval_pending  intermediate state for Social tactic items only
 --   live              final completed state
 --
 -- Progress formula: live / total  (approval_pending is NOT counted as done)
+-- History trigger logs every transition automatically.
 --
--- If a CHECK constraint is desired in the future, run:
---   alter table public.campaign_tracker_items
---     add constraint campaign_tracker_items_status_check
---     check (status in ('pending', 'approval_pending', 'live'));
+alter table public.campaign_tracker_items
+  drop constraint if exists campaign_tracker_items_status_check;
+alter table public.campaign_tracker_items
+  add constraint campaign_tracker_items_status_check
+  check (status in ('pending', 'approval_pending', 'live'));
 -- ===========================================================================
 
 -- ===========================================================================
