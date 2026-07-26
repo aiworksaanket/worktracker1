@@ -15,6 +15,7 @@ import type { PostgrestError } from "@supabase/supabase-js";
 import { toast } from "sonner";
 
 import { createClient } from "@/lib/supabase/client";
+import { toUserFacingDbError } from "@/lib/errors/map-db-error";
 import { campaignTodayKey, formatGoLiveDateChip } from "@/lib/go-live-date";
 import { setNavigationGuard } from "@/lib/navigation-guard";
 import { useNavigateWithProgress } from "@/components/navigation-pending";
@@ -180,27 +181,14 @@ function resolveTacticForRegion(
   return tactics[0]?.tacticId ?? "";
 }
 
-function formatPostgrestError(error: PostgrestError): string {
-  return [
-    error.message,
-    error.code ? `code: ${error.code}` : null,
-    error.details ? `details: ${error.details}` : null,
-    error.hint ? `hint: ${error.hint}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+/** User-facing save error — technical detail stays out of the UI. */
+function humanizeSaveError(error: PostgrestError): string {
+  return toUserFacingDbError(error, "Couldn’t save some changes. Please try again.");
 }
 
-/** User-facing save error — keep Postgrest detail in the console only. */
-function humanizeSaveError(error: PostgrestError): string {
-  const msg = error.message?.toLowerCase() ?? "";
-  if (msg.includes("network") || msg.includes("fetch")) {
-    return "Network error — check your connection and try again.";
-  }
-  if (msg.includes("permission") || msg.includes("policy") || error.code === "42501") {
-    return "You don’t have permission to update these items.";
-  }
-  return "Couldn’t save some changes. Please try again.";
+function logTrackerClientError(label: string, detail: unknown): void {
+  if (process.env.NODE_ENV === "production") return;
+  console.error(label, detail);
 }
 
 // ---------------------------------------------------------------------------
@@ -1042,12 +1030,13 @@ export function TrackerWorkspace({
         .update({ go_live_date: date })
         .in("id", itemIds);
       if (error) {
-        console.error("[tracker goLiveDateSave] failed:", {
+        logTrackerClientError("[tracker goLiveDateSave] failed", {
           itemIds,
           date,
-          error,
+          code: error.code,
+          message: error.message,
         });
-        throw new Error(formatPostgrestError(error));
+        throw new Error(humanizeSaveError(error));
       }
       setGoLiveDateOverrides((prev) => {
         const next = new Map(prev);
@@ -1092,7 +1081,10 @@ export function TrackerWorkspace({
     const succeeded = results.filter((r) => !r.error);
     const failed = results.filter((r) => r.error);
     if (failed.length > 0) {
-      console.error("[tracker executeSave] failed updates:", failed);
+      logTrackerClientError(
+        "[tracker executeSave] failed updates",
+        failed.map((f) => ({ id: f.id, code: f.error?.code, message: f.error?.message }))
+      );
     }
     if (succeeded.length > 0) {
       setStatusOverrides((prev) => {
@@ -1114,9 +1106,6 @@ export function TrackerWorkspace({
       });
     }
     if (failed.length > 0) {
-      for (const f of failed) {
-        console.error("[tracker executeSave] failed update:", formatPostgrestError(f.error!));
-      }
       const messages = [...new Set(failed.map((r) => humanizeSaveError(r.error!)))];
       setSaveError(
         `${failed.length} item${failed.length !== 1 ? "s" : ""} failed to save. ${messages.join(" ")}`

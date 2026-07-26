@@ -1,10 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import {
+  actionFail,
+  actionOk,
+  failFromDb,
+  type ActionResult,
+} from "@/lib/errors/action-result";
 import type { Database } from "@/types/database";
 
-export type DeleteNameplateResult =
-  | { ok: true }
-  | { ok: false; error: string };
+export type DeleteNameplateResult = ActionResult;
 
 /** Removes a nameplate from the global library and all campaign references. */
 export async function deleteNameplateCascade(
@@ -15,7 +19,7 @@ export async function deleteNameplateCascade(
     p_nameplate_id: nameplateId,
   });
 
-  if (!error) return { ok: true };
+  if (!error) return actionOk();
 
   if (
     error.message.includes("delete_nameplate_cascade") ||
@@ -24,36 +28,50 @@ export async function deleteNameplateCascade(
     return deleteNameplateCascadeManual(supabase, nameplateId);
   }
 
-  return { ok: false, error: error.message };
+  return failFromDb(
+    error,
+    { action: "deleteNameplateCascade", meta: { nameplateId } },
+    "Failed to delete the nameplate."
+  );
 }
 
 async function deleteNameplateCascadeManual(
   supabase: SupabaseClient<Database>,
   nameplateId: string
 ): Promise<DeleteNameplateResult> {
+  const ctx = { action: "deleteNameplateCascadeManual", meta: { nameplateId } };
+
   const { error: historyError } = await supabase
     .from("campaign_tracker_history")
     .delete()
     .eq("nameplate_id", nameplateId);
-  if (historyError) return { ok: false, error: historyError.message };
+  if (historyError) {
+    return failFromDb(historyError, ctx, "Failed to delete nameplate history.");
+  }
 
   const { error: itemsError } = await supabase
     .from("campaign_tracker_items")
     .delete()
     .eq("nameplate_id", nameplateId);
-  if (itemsError) return { ok: false, error: itemsError.message };
+  if (itemsError) {
+    return failFromDb(itemsError, ctx, "Failed to delete tracker items for this nameplate.");
+  }
 
   const { error: structNpError } = await supabase
     .from("campaign_structure_nameplates")
     .delete()
     .eq("nameplate_id", nameplateId);
-  if (structNpError) return { ok: false, error: structNpError.message };
+  if (structNpError) {
+    return failFromDb(structNpError, ctx, "Failed to remove nameplate from structures.");
+  }
 
   const { error: templateNpError } = await supabase
     .from("campaign_type_region_tactic_nameplates")
     .delete()
     .eq("nameplate_id", nameplateId);
-  if (templateNpError) return { ok: false, error: templateNpError.message };
+  if (templateNpError) {
+    return failFromDb(templateNpError, ctx, "Failed to remove nameplate from templates.");
+  }
 
   const { data: deleted, error: npError } = await supabase
     .from("nameplates")
@@ -62,14 +80,14 @@ async function deleteNameplateCascadeManual(
     .select("id")
     .maybeSingle();
 
-  if (npError) return { ok: false, error: npError.message };
+  if (npError) {
+    return failFromDb(npError, ctx, "Failed to delete the nameplate.");
+  }
   if (!deleted) {
-    return {
-      ok: false,
-      error:
-        "Nameplate could not be deleted. Run the latest SQL in supabase/schema.sql (Nameplate delete section).",
-    };
+    return actionFail(
+      "Nameplate could not be deleted. Ask an admin to apply the latest database schema."
+    );
   }
 
-  return { ok: true };
+  return actionOk();
 }

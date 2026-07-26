@@ -2,6 +2,7 @@
 
 import { unstable_noStore as noStore } from "next/cache";
 
+import { failFromDb, toCaughtActionFailure } from "@/lib/errors/action-result";
 import { createClient } from "@/lib/supabase/server";
 import { goLiveDateToIso } from "@/lib/go-live-date";
 import {
@@ -158,7 +159,7 @@ export async function generateTimeline(
         end_date: string | null;
       }[]
     >();
-    if (campErr) return { ok: false, error: campErr.message };
+    if (campErr) return failFromDb(campErr, { action: "generateTimeline" }, "Failed to generate the timeline.");
     if (!campaigns || campaigns.length === 0) {
       return { ok: false, error: "No campaigns match the selected filters." };
     }
@@ -175,7 +176,7 @@ export async function generateTimeline(
       .order("region_name", { ascending: true })
       .order("tactic_id", { ascending: true })
       .returns<StructureRow[]>();
-    if (structErr) return { ok: false, error: structErr.message };
+    if (structErr) return failFromDb(structErr, { action: "generateTimeline" }, "Failed to generate the timeline.");
 
     const structureById = new Map((structures ?? []).map((s) => [s.id, s]));
     const structureIds = (structures ?? []).map((s) => s.id);
@@ -193,7 +194,7 @@ export async function generateTimeline(
       .select("campaign_structure_id, nameplate_id, created_at")
       .in("campaign_structure_id", structureIds)
       .order("created_at", { ascending: true });
-    if (npOrderErr) return { ok: false, error: npOrderErr.message };
+    if (npOrderErr) return failFromDb(npOrderErr, { action: "generateTimeline" }, "Failed to generate the timeline.");
 
     const structureNameplateIds = [
       ...new Set((structureNameplates ?? []).map((row) => row.nameplate_id)),
@@ -204,7 +205,7 @@ export async function generateTimeline(
         .from("nameplates")
         .select("id, name")
         .in("id", structureNameplateIds);
-      if (npNameErr) return { ok: false, error: npNameErr.message };
+      if (npNameErr) return failFromDb(npNameErr, { action: "generateTimeline" }, "Failed to generate the timeline.");
       for (const np of nameplateRows ?? []) {
         nameplateNameById.set(np.id, stripAudience(np.name));
       }
@@ -235,7 +236,7 @@ export async function generateTimeline(
       .order("language_id", { ascending: true })
       .order("id", { ascending: true })
       .returns<ItemRow[]>();
-    if (itemErr) return { ok: false, error: itemErr.message };
+    if (itemErr) return failFromDb(itemErr, { action: "generateTimeline" }, "Failed to generate the timeline.");
 
     // 5. Region parent + ordering from each in-scope campaign type template.
     const campaignTypesInScope = [...new Set(campaigns.map((c) => c.campaign_type))];
@@ -385,9 +386,7 @@ export async function generateTimeline(
 
     return { ok: true, report, eventCount: events.length };
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Failed to generate the timeline.";
-    return { ok: false, error: message };
+    return toCaughtActionFailure(error, { action: "generateTimeline" }, "Failed to generate the timeline.");
   }
 }
 

@@ -3,6 +3,7 @@
 import { unstable_noStore as noStore } from "next/cache";
 
 import { requireAdmin, requireUser } from "@/lib/auth";
+import { toCaughtActionFailure } from "@/lib/errors/action-result";
 import { loadPacingOverview } from "@/lib/pacing/load-overview";
 import { loadPacingTacticDetail } from "@/lib/pacing/load-tactic-detail";
 import {
@@ -178,9 +179,12 @@ export async function syncPacingView(
       triggeredByName: formatSyncUserName(session.profile.full_name),
     };
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to sync pacing data.";
-    return { ok: false, error: message };
+    const failure = toCaughtActionFailure(
+      err,
+      { action: "syncPacingView", viewSlug },
+      "Failed to sync pacing data."
+    );
+    return { ok: false, error: failure.error };
   }
 }
 
@@ -218,8 +222,11 @@ export async function validatePacingConnection(): Promise<ValidatePacingConnecti
     const report = await validatePacingGoogleSheetConnection();
     return { ok: true, report };
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to validate Google Sheet.";
-    return { ok: false, error: message };
+    const failure = toCaughtActionFailure(
+      err,
+      { action: "validatePacingConnection" },
+      "Failed to validate Google Sheet."
+    );
+    return { ok: false, error: failure.error };
   }
 }

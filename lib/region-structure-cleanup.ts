@@ -1,12 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { DEFAULT_VARIANT } from "@/lib/variants";
+import { toUserFacingDbError, type DbErrorLike } from "@/lib/errors/map-db-error";
+import {
+  collectRemovedStructureRegionNames,
+  structureConfigKey,
+  type ExistingTemplateRegion,
+} from "@/lib/structure-config";
 import type { Database } from "@/types/database";
 
-export type ExistingTemplateRegion = {
-  region_name: string;
-  parent_region_name: string | null;
-};
+export type { ExistingTemplateRegion };
+export { collectRemovedStructureRegionNames, structureConfigKey };
 
 export type RegionCleanupResult =
   | { ok: true }
@@ -16,53 +19,29 @@ export type StructureReconcileResult =
   | { ok: true; removedCount: number }
   | { ok: false; error: string };
 
-/** Stable key for a generated structure: (region_name, tactic_id, variant). */
-export function structureConfigKey(
-  regionName: string,
-  tacticId: string,
-  variant?: string | null
-): string {
-  const normalizedVariant = variant?.trim() || DEFAULT_VARIANT;
-  return `${regionName}\u0000${tacticId}\u0000${normalizedVariant}`;
+function ok(): { ok: true } {
+  return { ok: true };
 }
 
-/**
- * Region names whose generated structures should be removed when dropped from
- * a campaign type template. Includes sub-regions when their parent is removed.
- */
-export function collectRemovedStructureRegionNames(
-  existing: ExistingTemplateRegion[],
-  keptRegionNames: Set<string>
-): string[] {
-  const removed = new Set<string>();
-
-  for (const row of existing) {
-    if (keptRegionNames.has(row.region_name)) continue;
-    removed.add(row.region_name);
-    if (row.parent_region_name === null) {
-      for (const child of existing) {
-        if (child.parent_region_name === row.region_name) {
-          removed.add(child.region_name);
-        }
-      }
-    }
-  }
-
-  return [...removed];
+function failDb(
+  error: DbErrorLike | null | undefined,
+  fallback: string
+): { ok: false; error: string } {
+  return { ok: false, error: toUserFacingDbError(error, fallback) };
 }
 
 async function deleteStructuresByIds(
   supabase: SupabaseClient<Database>,
   structureIds: string[]
 ): Promise<RegionCleanupResult> {
-  if (structureIds.length === 0) return { ok: true };
+  if (structureIds.length === 0) return ok();
 
   const { data: trackerItems, error: itemsFetchError } = await supabase
     .from("campaign_tracker_items")
     .select("id")
     .in("campaign_structure_id", structureIds);
 
-  if (itemsFetchError) return { ok: false, error: itemsFetchError.message };
+  if (itemsFetchError) return failDb(itemsFetchError, "Failed to update campaign structures.");
 
   const trackerItemIds = (trackerItems ?? []).map((t) => t.id);
 
@@ -71,34 +50,34 @@ async function deleteStructuresByIds(
       .from("campaign_tracker_history")
       .delete()
       .in("tracker_item_id", trackerItemIds);
-    if (historyError) return { ok: false, error: historyError.message };
+    if (historyError) return failDb(historyError, "Failed to update campaign structures.");
   }
 
   const { error: itemsError } = await supabase
     .from("campaign_tracker_items")
     .delete()
     .in("campaign_structure_id", structureIds);
-  if (itemsError) return { ok: false, error: itemsError.message };
+  if (itemsError) return failDb(itemsError, "Failed to update campaign structures.");
 
   const { error: langError } = await supabase
     .from("campaign_structure_languages")
     .delete()
     .in("campaign_structure_id", structureIds);
-  if (langError) return { ok: false, error: langError.message };
+  if (langError) return failDb(langError, "Failed to update campaign structures.");
 
   const { error: npError } = await supabase
     .from("campaign_structure_nameplates")
     .delete()
     .in("campaign_structure_id", structureIds);
-  if (npError) return { ok: false, error: npError.message };
+  if (npError) return failDb(npError, "Failed to update campaign structures.");
 
   const { error: structError } = await supabase
     .from("campaign_structures")
     .delete()
     .in("id", structureIds);
-  if (structError) return { ok: false, error: structError.message };
+  if (structError) return failDb(structError, "Failed to update campaign structures.");
 
-  return { ok: true };
+  return ok();
 }
 
 /**
@@ -110,17 +89,17 @@ export async function deleteCampaignStructuresForRegions(
   campaignTypeName: string,
   regionNames: string[]
 ): Promise<RegionCleanupResult> {
-  if (regionNames.length === 0) return { ok: true };
+  if (regionNames.length === 0) return ok();
 
   const { data: campaigns, error: campaignsError } = await supabase
     .from("campaigns")
     .select("id")
     .eq("campaign_type", campaignTypeName);
 
-  if (campaignsError) return { ok: false, error: campaignsError.message };
+  if (campaignsError) return failDb(campaignsError, "Failed to update campaign structures.");
 
   const campaignIds = (campaigns ?? []).map((c) => c.id);
-  if (campaignIds.length === 0) return { ok: true };
+  if (campaignIds.length === 0) return ok();
 
   const { data: structures, error: structFetchError } = await supabase
     .from("campaign_structures")
@@ -128,7 +107,7 @@ export async function deleteCampaignStructuresForRegions(
     .in("campaign_id", campaignIds)
     .in("region_name", regionNames);
 
-  if (structFetchError) return { ok: false, error: structFetchError.message };
+  if (structFetchError) return failDb(structFetchError, "Failed to update campaign structures.");
 
   return deleteStructuresByIds(
     supabase,
@@ -147,7 +126,7 @@ export async function pruneCampaignStructuresForRegions(
     .select("id, region_name")
     .eq("campaign_id", campaignId);
 
-  if (structFetchError) return { ok: false, error: structFetchError.message };
+  if (structFetchError) return failDb(structFetchError, "Failed to update campaign structures.");
 
   const kept = new Set(keptRegionNames);
   const staleIds = (structures ?? [])
@@ -171,7 +150,7 @@ export async function pruneCampaignStructuresNotInDesiredSet(
     .select("id, region_name, tactic_id, variant")
     .eq("campaign_id", campaignId);
 
-  if (structFetchError) return { ok: false, error: structFetchError.message };
+  if (structFetchError) return failDb(structFetchError, "Failed to update campaign structures.");
 
   const staleIds = (structures ?? [])
     .filter(

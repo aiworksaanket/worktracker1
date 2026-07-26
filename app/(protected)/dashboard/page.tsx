@@ -12,6 +12,7 @@ import {
   type TrendCount,
 } from "@/lib/dashboard-stats";
 import { loadPacingDashboardSummaries } from "@/lib/pacing/dashboard-summary";
+import { logServerError } from "@/lib/logging/server-log";
 import type {
   PendingCreativeDetail,
   TypeRegionMeta,
@@ -209,14 +210,12 @@ export default async function DashboardPage() {
     ]);
 
   if (trackerError) {
-    console.error("[dashboard] failed to load tracker items", trackerError);
+    logServerError(
+      "Failed to load tracker items for dashboard",
+      { action: "loadDashboard", meta: { campaignCount: campaignIds.length } },
+      trackerError
+    );
   }
-
-  console.info("[dashboard] aggregation scope", {
-    campaigns: campaigns.map((c) => c.name),
-    structureCount: structureIds.length,
-    trackerItemCount: trackerItems.length,
-  });
 
   // ── Flatten tracker items into DashItem[] + pending creative detail rows ───
   const items: DashItem[] = [];

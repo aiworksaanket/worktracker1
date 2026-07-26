@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { failFromDb } from "@/lib/errors/action-result";
+import { logServerError } from "@/lib/logging/server-log";
 import {
   enrichCampaignRow,
   expectedSpendToDate,
@@ -183,7 +185,11 @@ export async function syncPacingFromGoogleSheets(
       .select("id")
       .single();
     if (runErr || !syncRun) {
-      return { ok: false, error: runErr?.message ?? "Failed to start sync run." };
+      return failFromDb(
+        runErr,
+        { action: "syncPacingFromGoogleSheets.startRun", viewSlug: view.slug },
+        "Failed to start sync run."
+      );
     }
     runIdByViewId.set(view.id, syncRun.id);
   }
@@ -399,7 +405,13 @@ export async function syncPacingFromGoogleSheets(
       finishedAt,
     };
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Sync failed.";
+    const technical =
+      err instanceof Error ? err.message : "Sync failed.";
+    logServerError(
+      "Pacing sync failed",
+      { action: "syncPacingFromGoogleSheets", success: false },
+      err
+    );
     for (const view of viewMetas) {
       const runId = runIdByViewId.get(view.id);
       if (runId) {
@@ -407,13 +419,17 @@ export async function syncPacingFromGoogleSheets(
           .from("pacing_sync_runs")
           .update({
             status: "error",
-            error_message: message,
+            error_message: technical,
             finished_at: new Date().toISOString(),
           })
           .eq("id", runId);
       }
     }
-    return { ok: false, error: message };
+    // Client sees a safe message; full detail is stored on the sync run row.
+    return {
+      ok: false,
+      error: "Pacing sync failed. Please try again or ask an admin to check the connection.",
+    };
   }
 }
 

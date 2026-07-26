@@ -1,10 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import {
+  actionFail,
+  actionOk,
+  failFromDb,
+  type ActionResult,
+} from "@/lib/errors/action-result";
 import type { Database } from "@/types/database";
 
-export type DeleteCampaignResult =
-  | { ok: true }
-  | { ok: false; error: string };
+export type DeleteCampaignResult = ActionResult;
 
 function isMissingRpc(errorMessage: string): boolean {
   return (
@@ -18,12 +22,16 @@ async function deleteCampaignCascadeManual(
   supabase: SupabaseClient<Database>,
   campaignId: string
 ): Promise<DeleteCampaignResult> {
+  const ctx = { action: "deleteCampaignCascadeManual", campaignId };
+
   const { data: structures, error: structFetchError } = await supabase
     .from("campaign_structures")
     .select("id")
     .eq("campaign_id", campaignId);
 
-  if (structFetchError) return { ok: false, error: structFetchError.message };
+  if (structFetchError) {
+    return failFromDb(structFetchError, ctx, "Failed to load campaign structures.");
+  }
 
   const structureIds = (structures ?? []).map((s) => s.id);
 
@@ -31,33 +39,43 @@ async function deleteCampaignCascadeManual(
     .from("campaign_tracker_history")
     .delete()
     .eq("campaign_id", campaignId);
-  if (historyError) return { ok: false, error: historyError.message };
+  if (historyError) {
+    return failFromDb(historyError, ctx, "Failed to delete campaign history.");
+  }
 
   const { error: itemsError } = await supabase
     .from("campaign_tracker_items")
     .delete()
     .eq("campaign_id", campaignId);
-  if (itemsError) return { ok: false, error: itemsError.message };
+  if (itemsError) {
+    return failFromDb(itemsError, ctx, "Failed to delete tracker items.");
+  }
 
   if (structureIds.length > 0) {
     const { error: langError } = await supabase
       .from("campaign_structure_languages")
       .delete()
       .in("campaign_structure_id", structureIds);
-    if (langError) return { ok: false, error: langError.message };
+    if (langError) {
+      return failFromDb(langError, ctx, "Failed to delete structure languages.");
+    }
 
     const { error: npError } = await supabase
       .from("campaign_structure_nameplates")
       .delete()
       .in("campaign_structure_id", structureIds);
-    if (npError) return { ok: false, error: npError.message };
+    if (npError) {
+      return failFromDb(npError, ctx, "Failed to delete structure nameplates.");
+    }
   }
 
   const { error: structError } = await supabase
     .from("campaign_structures")
     .delete()
     .eq("campaign_id", campaignId);
-  if (structError) return { ok: false, error: structError.message };
+  if (structError) {
+    return failFromDb(structError, ctx, "Failed to delete campaign structures.");
+  }
 
   const { data: deleted, error: campaignError } = await supabase
     .from("campaigns")
@@ -66,16 +84,16 @@ async function deleteCampaignCascadeManual(
     .select("id")
     .maybeSingle();
 
-  if (campaignError) return { ok: false, error: campaignError.message };
+  if (campaignError) {
+    return failFromDb(campaignError, ctx, "Failed to delete the campaign.");
+  }
   if (!deleted) {
-    return {
-      ok: false,
-      error:
-        "Campaign could not be deleted. Run the latest SQL in supabase/schema.sql (Admin campaign delete section).",
-    };
+    return actionFail(
+      "Campaign could not be deleted. Ask an admin to apply the latest database schema."
+    );
   }
 
-  return { ok: true };
+  return actionOk();
 }
 
 /**
@@ -90,11 +108,15 @@ export async function deleteCampaignCascade(
     p_campaign_id: campaignId,
   });
 
-  if (!error) return { ok: true };
+  if (!error) return actionOk();
 
   if (isMissingRpc(error.message)) {
     return deleteCampaignCascadeManual(supabase, campaignId);
   }
 
-  return { ok: false, error: error.message };
+  return failFromDb(
+    error,
+    { action: "deleteCampaignCascade", campaignId },
+    "Failed to delete the campaign."
+  );
 }

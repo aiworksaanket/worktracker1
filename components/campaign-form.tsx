@@ -4,9 +4,10 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/client";
+import { toUserFacingDbError } from "@/lib/errors/map-db-error";
 import { createCampaignType } from "@/app/(protected)/campaign-types/actions";
 import { seedEmptyCampaignTypeTemplateFromSource } from "@/lib/copy-campaign-type-template";
-import { structureConfigKey } from "@/lib/region-structure-cleanup";
+import { structureConfigKey } from "@/lib/structure-config";
 import { DEFAULT_VARIANT } from "@/lib/variants";
 import { useNavigateWithProgress } from "@/components/navigation-pending";
 import { Button } from "@/components/ui/button";
@@ -101,7 +102,7 @@ export function CampaignForm({
       if (insertError.code === "23505") {
         setError("A campaign with this name already exists.");
       } else {
-        setError(insertError.message);
+        setError(toUserFacingDbError(insertError, "Failed to create the campaign."));
       }
       setLoading(false);
       return;
@@ -130,7 +131,7 @@ export function CampaignForm({
         .select();
 
       if (structureError) {
-        setError(`Structure copy failed: ${structureError.message}`);
+        setError(toUserFacingDbError(structureError, "Structure copy failed. Please try again."));
         setLoading(false);
         return;
       }
@@ -178,7 +179,7 @@ export function CampaignForm({
             .from("campaign_structure_languages")
             .insert(newLangRows);
           if (langError) {
-            setError(`Language copy failed: ${langError.message}`);
+            setError(toUserFacingDbError(langError, "Language copy failed. Please try again."));
             setLoading(false);
             return;
           }
@@ -197,7 +198,7 @@ export function CampaignForm({
             .from("campaign_structure_nameplates")
             .insert(newNpRows);
           if (npError) {
-            setError(`Nameplate copy failed: ${npError.message}`);
+            setError(toUserFacingDbError(npError, "Nameplate copy failed. Please try again."));
             setLoading(false);
             return;
           }
@@ -233,7 +234,7 @@ export function CampaignForm({
             .from("campaign_tracker_items")
             .insert(trackerRows);
           if (trackerError) {
-            setError(`Tracker initialization failed: ${trackerError.message}`);
+            setError(toUserFacingDbError(trackerError, "Tracker initialization failed. Please try again."));
             setLoading(false);
             return;
           }
@@ -244,10 +245,6 @@ export function CampaignForm({
       // Campaign Builder reads the Campaign Type template (campaign_type_regions),
       // not campaign_structures. When copying into a new/empty type, seed that
       // template from the source campaign's type so the builder is not blank.
-      console.info("[campaign-type-copy] structures loaded", {
-        sourceCampaignId: copyFromId,
-        structureCount: sourceStructures?.length ?? 0,
-      });
       const templateSeed = await seedEmptyCampaignTypeTemplateFromSource(
         supabase,
         copyFromId,
@@ -258,7 +255,6 @@ export function CampaignForm({
         setLoading(false);
         return;
       }
-      console.info("[campaign-type-copy] template seed result", templateSeed);
     } // end copyFromId
 
     setLoading(false);

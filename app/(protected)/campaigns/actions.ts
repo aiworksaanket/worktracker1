@@ -3,8 +3,12 @@
 import { revalidatePath } from "next/cache";
 
 import { createClient } from "@/lib/supabase/server";
-import { AuthorizationError, requireAdmin } from "@/lib/auth";
+import { requireAdmin } from "@/lib/auth";
 import { deleteCampaignCascade } from "@/lib/campaign-delete";
+import {
+  failFromDb,
+  toCaughtActionFailure,
+} from "@/lib/errors/action-result";
 import {
   pruneCampaignStructuresNotInDesiredSet,
   structureConfigKey,
@@ -13,6 +17,11 @@ import { syncCampaignStructureChildren } from "@/lib/sync-campaign-structure";
 import { deleteNameplateCascade } from "@/lib/nameplate-delete";
 import { DEFAULT_VARIANT } from "@/lib/variants";
 import type { Nameplate } from "@/types/database";
+
+/** Standard Server Action result — kept local so "use server" exports stay concrete. */
+export type ActionResult =
+  | { ok: true }
+  | { ok: false; error: string };
 
 function revalidateNameplateLibraryPaths() {
   revalidatePath("/");
@@ -37,15 +46,6 @@ function revalidateNameplateLibraryPaths() {
  *   - languages/nameplates/tracker items are synced per structure
  *   - obsolete structures not in the desired set are deleted (cascade)
  */
-
-function toErrorMessage(error: unknown): string {
-  if (error instanceof AuthorizationError) return error.message;
-  return "Something went wrong. Please try again.";
-}
-
-export type ActionResult =
-  | { ok: true }
-  | { ok: false; error: string };
 
 /** Hard-delete a campaign regardless of status, date range, or tracker progress. */
 export async function deleteCampaign(campaignId: string): Promise<ActionResult> {
@@ -73,7 +73,7 @@ export async function deleteCampaign(campaignId: string): Promise<ActionResult> 
     revalidatePath(`/campaigns/${campaignId}`);
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: toErrorMessage(error) };
+    return toCaughtActionFailure(error, { action: "campaignsAction" });
   }
 }
 
@@ -100,7 +100,7 @@ export async function deleteNameplate(nameplateId: string): Promise<ActionResult
     revalidateNameplateLibraryPaths();
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: toErrorMessage(error) };
+    return toCaughtActionFailure(error, { action: "campaignsAction" });
   }
 }
 
@@ -147,20 +147,20 @@ export async function updateNameplate(
       .eq("id", nameplateId);
 
     if (updateError) {
-      return {
-        ok: false,
-        error:
-          updateError.code === "23505"
-            ? "A nameplate with this name already exists."
-            : updateError.message,
-      };
+      return failFromDb(
+        updateError,
+        { action: "updateNameplate", meta: { nameplateId } },
+        updateError.code === "23505"
+          ? "A nameplate with this name already exists."
+          : "Failed to update the nameplate."
+      );
     }
 
     revalidateNameplateLibraryPaths();
     revalidatePath("/campaigns", "layout");
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: toErrorMessage(error) };
+    return toCaughtActionFailure(error, { action: "campaignsAction" });
   }
 }
 
@@ -288,7 +288,7 @@ export async function generateCampaignStructures(
       removedStructures: pruneResult.removedCount,
     };
   } catch (error) {
-    return { ok: false, error: toErrorMessage(error) };
+    return toCaughtActionFailure(error, { action: "campaignsAction" });
   }
 }
 
@@ -340,7 +340,7 @@ export async function quickCreateLanguage(
     revalidateNameplateLibraryPaths();
     return { ok: true, language: data };
   } catch (error) {
-    return { ok: false, error: toErrorMessage(error) };
+    return toCaughtActionFailure(error, { action: "campaignsAction" });
   }
 }
 
@@ -378,6 +378,6 @@ export async function quickCreateNameplate(
     revalidateNameplateLibraryPaths();
     return { ok: true, nameplate: data };
   } catch (error) {
-    return { ok: false, error: toErrorMessage(error) };
+    return toCaughtActionFailure(error, { action: "campaignsAction" });
   }
 }

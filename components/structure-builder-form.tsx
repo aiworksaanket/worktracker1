@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/client";
+import { toUserFacingDbError } from "@/lib/errors/map-db-error";
 import { DEFAULT_VARIANT } from "@/lib/variants";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -88,7 +89,7 @@ export function StructureBuilderForm({
           "This tactic + region + variant combination already exists for this campaign."
         );
       } else {
-        setFormError(structureError.message);
+        setFormError(toUserFacingDbError(structureError, "Failed to save structure."));
       }
       return;
     }
@@ -102,7 +103,7 @@ export function StructureBuilderForm({
       .insert(langRows);
 
     if (langError) {
-      setFormError(`Languages save failed: ${langError.message}`);
+      setFormError(toUserFacingDbError(langError, "Failed to save languages."));
       return;
     }
 
@@ -115,7 +116,7 @@ export function StructureBuilderForm({
       .insert(npRows);
 
     if (npError) {
-      setFormError(`Nameplates save failed: ${npError.message}`);
+      setFormError(toUserFacingDbError(npError, "Failed to save nameplates."));
       return;
     }
 
@@ -139,7 +140,7 @@ export function StructureBuilderForm({
           ignoreDuplicates: true,
         });
       if (trackerError) {
-        setFormError(`Tracker initialization failed: ${trackerError.message}`);
+        setFormError(toUserFacingDbError(trackerError, "Failed to initialize tracker items."));
         return;
       }
     }

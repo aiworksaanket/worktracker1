@@ -1,9 +1,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { toUserFacingDbError, type DbErrorLike } from "@/lib/errors/map-db-error";
 import { DEFAULT_VARIANT } from "@/lib/variants";
 import type { Database } from "@/types/database";
 
 type Client = SupabaseClient<Database>;
+
+function failCopy(
+  error: DbErrorLike | null | undefined,
+  fallback: string
+): { ok: false; error: string } {
+  return { ok: false, error: toUserFacingDbError(error, fallback) };
+}
+
 
 export type SeedCampaignTypeTemplateResult =
   | {
@@ -45,18 +54,12 @@ export async function seedEmptyCampaignTypeTemplateFromSource(
     .maybeSingle();
 
   if (sourceCampaignError || !sourceCampaign) {
-    return {
-      ok: false,
-      error: sourceCampaignError?.message ?? "Source campaign not found.",
-    };
+    if (sourceCampaignError) {
+      return failCopy(sourceCampaignError, "Source campaign not found."
+      );
+    }
+    return { ok: false, error: "Source campaign not found." };
   }
-
-  console.info("[campaign-type-copy] source campaign", {
-    id: sourceCampaign.id,
-    name: sourceCampaign.name,
-    campaign_type: sourceCampaign.campaign_type,
-    destinationType: destName,
-  });
 
   // Ensure destination type row exists.
   let { data: destType } = await supabase
@@ -80,10 +83,8 @@ export async function seedEmptyCampaignTypeTemplateFromSource(
         .eq("name", destName)
         .maybeSingle();
       if (!retry) {
-        return {
-          ok: false,
-          error: createError?.message ?? "Failed to create campaign type.",
-        };
+        return failCopy(createError, "Failed to create campaign type."
+        );
       }
       destType = retry;
     } else {
@@ -97,14 +98,10 @@ export async function seedEmptyCampaignTypeTemplateFromSource(
     .eq("campaign_type_id", destType.id);
 
   if (countError) {
-    return { ok: false, error: countError.message };
+    return failCopy(countError, "Failed to copy campaign type template.");
   }
 
   if ((existingRegionCount ?? 0) > 0) {
-    console.info("[campaign-type-copy] destination template already exists — skip", {
-      destinationType: destName,
-      existingRegionCount,
-    });
     return {
       ok: true,
       seeded: false,
@@ -137,13 +134,10 @@ export async function seedEmptyCampaignTypeTemplateFromSource(
     .order("sort_order", { ascending: true });
 
   if (regionsError) {
-    return { ok: false, error: regionsError.message };
+    return failCopy(regionsError, "Failed to copy campaign type template.");
   }
 
   if (!sourceRegions || sourceRegions.length === 0) {
-    console.info("[campaign-type-copy] source type has no template regions", {
-      sourceType: sourceType.name,
-    });
     return {
       ok: false,
       error: `Source campaign type "${sourceType.name}" has no template regions to copy.`,
@@ -171,16 +165,9 @@ export async function seedEmptyCampaignTypeTemplateFromSource(
       .in("campaign_type_region_id", sourceRegionIds),
   ]);
 
-  if (tacticLangError) return { ok: false, error: tacticLangError.message };
-  if (tacticNpError) return { ok: false, error: tacticNpError.message };
-  if (legacyLangError) return { ok: false, error: legacyLangError.message };
-
-  console.info("[campaign-type-copy] loaded source template", {
-    regions: sourceRegions.length,
-    tacticLangs: sourceTacticLangs?.length ?? 0,
-    tacticNameplates: sourceTacticNps?.length ?? 0,
-    legacyLangs: sourceLegacyLangs?.length ?? 0,
-  });
+  if (tacticLangError) return failCopy(tacticLangError, "Failed to copy campaign type template.");
+  if (tacticNpError) return failCopy(tacticNpError, "Failed to copy campaign type template.");
+  if (legacyLangError) return failCopy(legacyLangError, "Failed to copy campaign type template.");
 
   const { data: newRegions, error: insertRegionsError } = await supabase
     .from("campaign_type_regions")
@@ -195,10 +182,8 @@ export async function seedEmptyCampaignTypeTemplateFromSource(
     .select("id, region_name");
 
   if (insertRegionsError || !newRegions) {
-    return {
-      ok: false,
-      error: insertRegionsError?.message ?? "Failed to copy template regions.",
-    };
+    return failCopy(insertRegionsError, "Failed to copy template regions."
+    );
   }
 
   const regionIdMap = new Map<string, string>();
@@ -250,7 +235,7 @@ export async function seedEmptyCampaignTypeTemplateFromSource(
       .from("campaign_type_region_tactic_languages")
       .insert(tacticLangRows);
     if (error) {
-      return { ok: false, error: `Failed to copy tactic languages: ${error.message}` };
+      return failCopy(error, "Failed to copy tactic languages.");
     }
   }
 
@@ -259,7 +244,7 @@ export async function seedEmptyCampaignTypeTemplateFromSource(
       .from("campaign_type_region_tactic_nameplates")
       .insert(tacticNpRows);
     if (error) {
-      return { ok: false, error: `Failed to copy tactic nameplates: ${error.message}` };
+      return failCopy(error, "Failed to copy tactic nameplates.");
     }
   }
 
@@ -268,17 +253,9 @@ export async function seedEmptyCampaignTypeTemplateFromSource(
       .from("campaign_type_region_languages")
       .insert(legacyLangRows);
     if (error) {
-      return { ok: false, error: `Failed to copy region languages: ${error.message}` };
+      return failCopy(error, "Failed to copy region languages.");
     }
   }
-
-  console.info("[campaign-type-copy] seeded destination template", {
-    destinationType: destName,
-    regionsInserted: newRegions.length,
-    tacticLangsInserted: tacticLangRows.length,
-    tacticNameplatesInserted: tacticNpRows.length,
-    legacyLangsInserted: legacyLangRows.length,
-  });
 
   return {
     ok: true,

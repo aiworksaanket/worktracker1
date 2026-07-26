@@ -1,6 +1,19 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { toUserFacingDbError, type DbErrorLike } from "@/lib/errors/map-db-error";
 import type { Database } from "@/types/database";
+
+function ok(): { ok: true } {
+  return { ok: true };
+}
+
+function failDb(
+  error: DbErrorLike | null | undefined,
+  fallback: string
+): { ok: false; error: string } {
+  return { ok: false, error: toUserFacingDbError(error, fallback) };
+}
+
 
 export type StructureSyncResult =
   | { ok: true }
@@ -26,7 +39,7 @@ export async function syncCampaignStructureChildren(
     .select("language_id")
     .eq("campaign_structure_id", structureId);
 
-  if (langsFetchError) return { ok: false, error: langsFetchError.message };
+  if (langsFetchError) return failDb(langsFetchError, "Failed to sync campaign structure.");
 
   const langsToRemove = (existingLangs ?? [])
     .map((row) => row.language_id)
@@ -38,7 +51,7 @@ export async function syncCampaignStructureChildren(
       .delete()
       .eq("campaign_structure_id", structureId)
       .in("language_id", langsToRemove);
-    if (delLangError) return { ok: false, error: delLangError.message };
+    if (delLangError) return failDb(delLangError, "Failed to sync campaign structure.");
   }
 
   const haveLangs = new Set(
@@ -57,7 +70,7 @@ export async function syncCampaignStructureChildren(
           language_id,
         })),
       );
-    if (insLangError) return { ok: false, error: insLangError.message };
+    if (insLangError) return failDb(insLangError, "Failed to sync campaign structure.");
   }
 
   const { data: existingNps, error: npsFetchError } = await supabase
@@ -65,7 +78,7 @@ export async function syncCampaignStructureChildren(
     .select("nameplate_id")
     .eq("campaign_structure_id", structureId);
 
-  if (npsFetchError) return { ok: false, error: npsFetchError.message };
+  if (npsFetchError) return failDb(npsFetchError, "Failed to sync campaign structure.");
 
   const npsToRemove = (existingNps ?? [])
     .map((row) => row.nameplate_id)
@@ -77,7 +90,7 @@ export async function syncCampaignStructureChildren(
       .delete()
       .eq("campaign_structure_id", structureId)
       .in("nameplate_id", npsToRemove);
-    if (delNpError) return { ok: false, error: delNpError.message };
+    if (delNpError) return failDb(delNpError, "Failed to sync campaign structure.");
   }
 
   const haveNps = new Set(
@@ -96,7 +109,7 @@ export async function syncCampaignStructureChildren(
           nameplate_id,
         })),
       );
-    if (insNpError) return { ok: false, error: insNpError.message };
+    if (insNpError) return failDb(insNpError, "Failed to sync campaign structure.");
   }
 
   const { data: existingItems, error: itemsFetchError } = await supabase
@@ -104,7 +117,7 @@ export async function syncCampaignStructureChildren(
     .select("id, language_id, nameplate_id")
     .eq("campaign_structure_id", structureId);
 
-  if (itemsFetchError) return { ok: false, error: itemsFetchError.message };
+  if (itemsFetchError) return failDb(itemsFetchError, "Failed to sync campaign structure.");
 
   const staleItemIds = (existingItems ?? [])
     .filter(
@@ -119,13 +132,13 @@ export async function syncCampaignStructureChildren(
       .from("campaign_tracker_history")
       .delete()
       .in("tracker_item_id", staleItemIds);
-    if (historyError) return { ok: false, error: historyError.message };
+    if (historyError) return failDb(historyError, "Failed to sync campaign structure.");
 
     const { error: itemsError } = await supabase
       .from("campaign_tracker_items")
       .delete()
       .in("id", staleItemIds);
-    if (itemsError) return { ok: false, error: itemsError.message };
+    if (itemsError) return failDb(itemsError, "Failed to sync campaign structure.");
   }
 
   const trackerRows = nameplateIds.flatMap((nameplateId) =>
@@ -145,8 +158,8 @@ export async function syncCampaignStructureChildren(
         onConflict: "campaign_structure_id,nameplate_id,language_id",
         ignoreDuplicates: true,
       });
-    if (trackerError) return { ok: false, error: trackerError.message };
+    if (trackerError) return failDb(trackerError, "Failed to sync campaign structure.");
   }
 
-  return { ok: true };
+  return ok();
 }
