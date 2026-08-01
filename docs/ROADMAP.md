@@ -39,7 +39,7 @@
 ### Phase 5 – Timeline
 - `generateTimeline()` server action (read-only)
 - `buildTimelineReport()` with Oxford-comma formatting + Eastern Canada timezone
-- "Fully Live by X" vs "X onwards" coverage logic
+- "Fully live by X" vs "X onwards" coverage logic
 - Timeline validation engine (`lib/timeline-validation.ts`)
 - Timeline editor + copy + export
 - `TimelineWorkspace` component

@@ -42,7 +42,7 @@ import {
  * → campaign_structures (region_name, tactic_id). Region parent / ordering
  * come from the campaign-type template (campaign_type_regions).
  *
- * "Fully Live by X" vs "X onwards" uses all tracker items under each region
+ * "Fully live by X" vs "X onwards" uses all tracker items under each region
  * heading scope (total items, live count, and distinct go-live dates).
  */
 
@@ -408,7 +408,7 @@ export async function generateTimeline(
       regionOrder
     );
 
-    // Live status per region heading scope — drives "Fully Live by" vs "onwards".
+    // Live status per region heading scope — drives "Fully live by" vs "onwards".
     const headingLiveStatusByKey = buildHeadingLiveStatusByKey(
       items ?? [],
       structureById,

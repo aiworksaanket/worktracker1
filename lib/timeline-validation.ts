@@ -22,7 +22,7 @@
  *
  * Region-level (region header dateLabel)
  *   • Invalid / missing weekday in "Jun 12 (Fri) onwards"
- *   • Invalid / missing weekday in "Fully Live by Jun 25 (Thu)"
+ *   • Invalid / missing weekday in "Fully live by Jun 25 (Thu)"
  */
 
 import { CAMPAIGN_TZ, formatDate, isAllLangLanguages } from "./timeline";
@@ -177,7 +177,7 @@ export function parseDateStr(
 /**
  * Extract the date substring from a region dateLabel:
  *  "Jun 12 (Fri) onwards"   → "Jun 12 (Fri)"
- *  "Fully Live by Jun 25"   → "Jun 25"
+ *  "Fully live by Jun 25"   → "Jun 25"
  *  "Jun 12 (Fri)"           → "Jun 12 (Fri)"
  * Returns null when the label is empty or doesn't contain a parseable date.
  */

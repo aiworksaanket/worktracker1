@@ -1,0 +1,54 @@
+WHAT IS THIS PROJECT?
+=====================
+
+Name: WorkTracker360 (also called Work Tracker)
+
+What it is
+----------
+WorkTracker360 is an internal website for Toyota Canada’s digital advertising team.
+
+It helps the team plan campaigns, track which ads are live, build status reports,
+see overall progress, and check budget pacing — without relying on messy
+spreadsheets for day-to-day tracking.
+
+
+Who it is for
+-------------
+- Marketing operations and digital ads teammates
+- People who manage campaigns across regions, languages, and ad types
+- Not a public website — only invited team members can log in
+
+
+Why it exists
+-------------
+Toyota Canada runs large campaigns with many combinations of:
+  - Regions (for example OTDA, PAC, PRA)
+  - Tactics (for example Display, Social, YouTube)
+  - Nameplates (which vehicle / offer)
+  - Languages
+
+Tracking all of that in spreadsheets is slow and easy to get wrong.
+This app keeps that work in one place.
+
+
+What problems it solves
+-----------------------
+1. “Which ads are supposed to exist?”     → Campaign Builder
+2. “Which ads are live right now?”        → Tracker
+3. “Can I send a clean status update?”    → Timeline
+4. “How is the whole campaign doing?”     → Dashboard
+5. “How is spend pacing vs budget?”       → Pacing (from Google Sheets)
+
+
+What it is NOT
+--------------
+- Not a public marketing website for customers
+- Not a tool where anyone on the internet can sign up
+- Not a replacement for Google Sheets budget workbooks (it reads them for pacing)
+- Not something that automatically buys ads — it tracks and reports operations
+
+
+In one sentence
+---------------
+WorkTracker360 is the team’s home base for campaign setup, live-status tracking,
+client-ready reports, progress views, and budget pacing.

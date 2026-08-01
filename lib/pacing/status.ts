@@ -37,9 +37,9 @@ export const PACING_BAR_COLORS: Record<PacingStatus, string> = {
 
 /** Tailwind-friendly background classes for status badges. */
 export const PACING_STATUS_BADGE_CLASS: Record<PacingStatus, string> = {
-  under: "bg-status-under/20 text-foreground",
-  on: "bg-status-on/20 text-foreground",
-  over: "bg-status-over/20 text-foreground",
+  under: "bg-status-under/35 text-foreground",
+  on: "bg-status-on/35 text-foreground",
+  over: "bg-status-over/35 text-foreground",
   not_live: "bg-muted text-muted-foreground",
 };
 

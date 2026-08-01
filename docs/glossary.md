@@ -77,7 +77,7 @@ Domain terminology used throughout Work Tracker.
 |---|---|
 | **Timeline Event** | A resolved "went to live" event from tracker history. |
 | **Coverage** | For a (tactic, region): how many items exist vs how many are live. |
-| **Fully Live by** | Date label when all items in a heading scope are live on the same date. |
+| **Fully live by** | Date label when all items in a heading scope are live on the same date. |
 | **Onwards** | Date label when partially live or multiple go-live dates exist. |
 | **All Lang** | Display label when every configured language for a nameplate went live. |
 | **Oxford join** | Format for combining items: "A & B" or "A, B & C". Used for nameplates and regions. |

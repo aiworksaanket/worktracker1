@@ -36,7 +36,7 @@ flowchart TD
     H --> J
     I --> J
     J --> K{All live, same date?}
-    K -->|Yes| L["Fully Live by Mon DD (Day)"]
+    K -->|Yes| L["Fully live by Mon DD (Day)"]
     K -->|No| M["Mon DD (Day) onwards"]
     L --> N[Stack tactic reports]
     M --> N
@@ -47,7 +47,7 @@ flowchart TD
 ```mermaid
 flowchart LR
     A[Coverage: total vs reached] --> B{reached >= total?}
-    B -->|Yes + same date| C[Fully Live by X]
+    B -->|Yes + same date| C[Fully live by X]
     B -->|No or multiple dates| D[X onwards]
 ```
 

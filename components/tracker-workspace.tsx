@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   DndContext,
@@ -28,27 +28,30 @@ import { EmptyState } from "@/components/empty-state";
 import { InlineAlert } from "@/components/inline-alert";
 import { PageHeader } from "@/components/page-header";
 import { Button, filterButtonVariants } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { HistoryModal } from "@/components/history-modal";
+import { TrackerSaveConfirmDialog } from "@/components/tracker-save-confirm-dialog";
 import type { CampaignStatus, Role, TrackerItem } from "@/types/database";
 import { isCampaignTrackerReadOnly } from "@/lib/campaign-visibility";
 import { CampaignStatusSelector } from "@/components/campaign-status-selector";
+import {
+  TIMELINE_PARENT_REGION_ORDER,
+  timelineSubregionSortRank,
+} from "@/lib/timeline";
+import { buildTrackerSaveSummary } from "@/lib/tracker-save-summary";
+import {
+  clearAllTrackerPendingStatuses,
+  clearTrackerPendingStatuses,
+  getTrackerPendingStatuses,
+  hasAnyTrackerPendingStatuses,
+  isTrackerInternalHref,
+  setTrackerPendingStatuses,
+  subscribeTrackerPending,
+} from "@/lib/tracker-pending-store";
 
 // ---------------------------------------------------------------------------
 // Shared types (exported for the server page)
 // ---------------------------------------------------------------------------
-
-/** Pending region-or-tactic switch while dirty state exists. */
-type PendingSwitch =
-  | { type: "region"; value: string }
-  | { type: "tactic"; value: string };
 
 /** All data needed to represent one structure's tracker scope. */
 export type StructureData = {
@@ -604,73 +607,6 @@ function ReadOnlyColumn({
 }
 
 // ---------------------------------------------------------------------------
-// Switch-guard dialog (3 actions: Save / Discard / Stay)
-// ---------------------------------------------------------------------------
-
-function SwitchGuardDialog({
-  open,
-  region,
-  tactic,
-  isSaving,
-  saveError,
-  onSave,
-  onDiscard,
-  onStay,
-}: {
-  open: boolean;
-  region: string;
-  tactic: string;
-  isSaving: boolean;
-  saveError: string | null;
-  onSave: () => void;
-  onDiscard: () => void;
-  onStay: () => void;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={(isOpen) => { if (!isOpen) onStay(); }}>
-      <DialogContent showCloseButton={false} className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle>Unsaved changes</DialogTitle>
-        </DialogHeader>
-        <p className="text-sm text-muted-foreground">
-          You have unsaved changes for{" "}
-          <span className="font-medium">
-            {region} / {tactic}
-          </span>
-          . What would you like to do?
-        </p>
-        {saveError && (
-          <p className="text-sm text-destructive">{saveError}</p>
-        )}
-        <DialogFooter className="flex-col gap-2 sm:flex-col">
-          <Button size="sm" onClick={onSave} disabled={isSaving} className="w-full">
-            {isSaving ? "Saving\u2026" : "Save Changes"}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onDiscard}
-            disabled={isSaving}
-            className="w-full"
-          >
-            Discard Changes
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onStay}
-            disabled={isSaving}
-            className="w-full"
-          >
-            Stay
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Main component props
 // ---------------------------------------------------------------------------
 
@@ -703,9 +639,9 @@ type Props = {
  * Single-page tracker workspace.
  *
  * Region and tactic selection is client-side state — no navigation occurs.
- * Tracker items are filtered in memory from the full campaign set that the
- * server fetched once. Batch-save, history, DnD, and nav-guard logic are
- * identical to the previous TrackerBoard implementation.
+ * Status drag changes stay in memory across region/tactic/campaign switches
+ * until the user confirms Save. Leaving Tracker (or unloading the page)
+ * warns about unsaved work.
  */
 export function TrackerWorkspace({
   campaignName,
@@ -729,6 +665,7 @@ export function TrackerWorkspace({
   // Build ordered top-level navigation items from structures + regionParents.
   // A "group" item is a named parent region (e.g. "CEN") that contains sub-regions.
   // A "leaf" item is a region with no parent that appears directly at level 1.
+  // Sub-regions use the fixed business order (AB → MB → SK, etc.) — not structure insert order.
   const { topLevelItems, groupToLeaves } = useMemo(() => {
     const groupToLeaves = new Map<string, string[]>();
     const seenTopLevel = new Set<string>();
@@ -751,6 +688,25 @@ export function TrackerWorkspace({
         }
       }
     }
+
+    for (const [parent, leaves] of groupToLeaves) {
+      leaves.sort(
+        (a, b) =>
+          timelineSubregionSortRank(a) - timelineSubregionSortRank(b) ||
+          a.localeCompare(b)
+      );
+      groupToLeaves.set(parent, leaves);
+    }
+
+    const parentRank = (name: string) => {
+      const i = TIMELINE_PARENT_REGION_ORDER.indexOf(
+        name as (typeof TIMELINE_PARENT_REGION_ORDER)[number]
+      );
+      return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+    };
+    topLevelItems.sort(
+      (a, b) => parentRank(a.name) - parentRank(b.name) || a.name.localeCompare(b.name)
+    );
 
     return { topLevelItems, groupToLeaves };
   }, [structures, regionParents]);
@@ -831,44 +787,35 @@ export function TrackerWorkspace({
 
   const [statusOverrides, setStatusOverrides] = useState<
     Map<string, ItemStatus>
-  >(new Map());
+  >(() => getTrackerPendingStatuses(campaignId));
   const [goLiveDateOverrides, setGoLiveDateOverrides] = useState<
     Map<string, string | null>
   >(new Map());
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  // Stores the target href when a nav-away is requested while dirty.
-  // null = dialog closed.
+  const [saveConfirmOpen, setSaveConfirmOpen] = useState(false);
+  // Stores the target href when leaving Tracker while dirty.
   const [confirmNavHref, setConfirmNavHref] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-
-  // ── Switch-guard state ────────────────────────────────────────────────────
-
-  const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null);
+  const [hasAnyPending, setHasAnyPending] = useState(() =>
+    hasAnyTrackerPendingStatuses()
+  );
 
   const isDirty = statusOverrides.size > 0;
-
-  // Name of the currently selected tactic (for the switch-guard dialog).
-  const currentTacticName = useMemo(
-    () =>
-      tacticsForRegion.find((s) => s.tacticId === selectedTacticId)
-        ?.tacticName ?? "",
-    [tacticsForRegion, selectedTacticId]
-  );
 
   // ── Social tactic detection ───────────────────────────────────────────────
 
   const isSocial = currentStructure?.tacticName === "Social";
 
-  // Server-state map for the current view (used to detect override reversion).
+  // Server-state map for the whole campaign (override reversion + save summary).
   const originalStatus = useMemo(() => {
     const map = new Map<string, ItemStatus>();
-    for (const item of filteredItems) {
+    for (const item of allTrackerItems) {
       map.set(item.id, item.status as ItemStatus);
     }
     return map;
-  }, [filteredItems]);
+  }, [allTrackerItems]);
 
   // Flatten + apply overrides.
   const allFlatItems = useMemo<FlatItem[]>(
@@ -915,41 +862,68 @@ export function TrackerWorkspace({
 
   // ── Effects ───────────────────────────────────────────────────────────────
 
+  // Restore pending overrides when switching campaigns (component may remount).
+  const prevCampaignIdRef = useRef(campaignId);
   useEffect(() => {
-    if (!isDirty) return;
+    setStatusOverrides(getTrackerPendingStatuses(campaignId));
+  }, [campaignId]);
+
+  // Persist overrides; skip the campaignId-transition render to avoid writing
+  // the previous campaign's map into the next campaign's slot.
+  useEffect(() => {
+    if (prevCampaignIdRef.current !== campaignId) {
+      prevCampaignIdRef.current = campaignId;
+      return;
+    }
+    setTrackerPendingStatuses(campaignId, statusOverrides);
+  }, [campaignId, statusOverrides]);
+
+  useEffect(() => {
+    return subscribeTrackerPending(() => {
+      setHasAnyPending(hasAnyTrackerPendingStatuses());
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!hasAnyPending) return;
     const handler = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
-  }, [isDirty]);
+  }, [hasAnyPending]);
 
-  // Sidebar (and other) navigations honor the same unsaved-changes guard.
+  // Warn only when leaving Tracker; region/tactic/campaign switches are free.
   useEffect(() => {
     setNavigationGuard((href) => {
-      if (isDirty) {
-        setConfirmNavHref(href);
-        return false;
-      }
-      return true;
+      if (!hasAnyTrackerPendingStatuses()) return true;
+      if (isTrackerInternalHref(href)) return true;
+      setConfirmNavHref(href);
+      return false;
     });
     return () => setNavigationGuard(null);
-  }, [isDirty]);
+  }, []);
+
+  const saveSummary = useMemo(
+    () =>
+      buildTrackerSaveSummary(
+        statusOverrides,
+        allTrackerItems,
+        structures,
+        nameplateNames,
+        languageCodes
+      ),
+    [
+      statusOverrides,
+      allTrackerItems,
+      structures,
+      nameplateNames,
+      languageCodes,
+    ]
+  );
 
   // ── Handlers ──────────────────────────────────────────────────────────────
-
-  function handleNavClick(href: string) {
-    if (isDirty) {
-      setConfirmNavHref(href);
-    } else {
-      navigateWithProgress(href);
-    }
-  }
-
-  function handleHomeClick() {
-    handleNavClick("/");
-  }
 
   const handleDragStart = useCallback(
     (event: DragStartEvent) => {
@@ -1032,7 +1006,6 @@ export function TrackerWorkspace({
     [originalStatus]
   );
 
-  // Returns true if ALL overrides saved successfully (used by switch-guard).
   const executeSave = useCallback(async (): Promise<boolean> => {
     if (statusOverrides.size === 0) return true;
     setIsSaving(true);
@@ -1046,6 +1019,7 @@ export function TrackerWorkspace({
     );
 
     if (!result.ok) {
+      // Keep pending overrides so the user can retry.
       setSaveError(result.error);
       toast.error("Some changes couldn’t be saved");
       setIsSaving(false);
@@ -1053,6 +1027,7 @@ export function TrackerWorkspace({
     }
 
     setStatusOverrides(new Map());
+    clearTrackerPendingStatuses(campaignId);
     setGoLiveDateOverrides((prev) => {
       const next = new Map(prev);
       for (const [id, status] of entries) {
@@ -1066,6 +1041,7 @@ export function TrackerWorkspace({
       return next;
     });
     setIsSaving(false);
+    setSaveConfirmOpen(false);
     toast.success(
       `Updated ${entries.length} item${entries.length !== 1 ? "s" : ""}`
     );
@@ -1073,35 +1049,17 @@ export function TrackerWorkspace({
     return true;
   }, [statusOverrides, originalStatus, router, campaignId]);
 
-  // ── Switch-guard helpers ──────────────────────────────────────────────────
-
-  function applyPendingSwitch(ps: PendingSwitch) {
-    if (ps.type === "region") {
-      setSelectedRegion(ps.value);
-      setSelectedTacticId((current) =>
-        resolveTacticForRegion(structures, ps.value, current)
-      );
-    } else {
-      setSelectedTacticId(ps.value);
-    }
-  }
-
   function trySetRegion(region: string) {
     if (region === selectedRegion) return;
-    if (isDirty) {
-      setPendingSwitch({ type: "region", value: region });
-    } else {
-      setSelectedRegion(region);
-      setSelectedTacticId((current) =>
-        resolveTacticForRegion(structures, region, current)
-      );
-    }
+    setSelectedRegion(region);
+    setSelectedTacticId((current) =>
+      resolveTacticForRegion(structures, region, current)
+    );
   }
 
   /** Handle clicking a top-level item (group or direct leaf). */
   function trySetTopLevel(item: { name: string; isGroup: boolean }) {
     if (item.isGroup) {
-      // Auto-select the first sub-region of the group
       const firstLeaf = (groupToLeaves.get(item.name) ?? [])[0];
       if (firstLeaf) trySetRegion(firstLeaf);
     } else {
@@ -1111,31 +1069,7 @@ export function TrackerWorkspace({
 
   function trySetTacticId(tacticId: string) {
     if (tacticId === selectedTacticId) return;
-    if (isDirty) {
-      setPendingSwitch({ type: "tactic", value: tacticId });
-    } else {
-      setSelectedTacticId(tacticId);
-    }
-  }
-
-  async function handleSwitchSave() {
-    const ps = pendingSwitch;
-    if (!ps) return;
-    const allSucceeded = await executeSave();
-    if (allSucceeded) {
-      applyPendingSwitch(ps);
-      setPendingSwitch(null);
-      setSaveError(null);
-    }
-  }
-
-  function handleSwitchDiscard() {
-    const ps = pendingSwitch;
-    if (!ps) return;
-    setStatusOverrides(new Map());
-    setSaveError(null);
-    setPendingSwitch(null);
-    applyPendingSwitch(ps);
+    setSelectedTacticId(tacticId);
   }
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -1160,16 +1094,25 @@ export function TrackerWorkspace({
             >
               History
             </Button>
-            {!isReadOnly && isDirty && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  void executeSave();
-                }}
-                disabled={isSaving}
-              >
-                {isSaving ? "Saving\u2026" : `Update (${statusOverrides.size})`}
-              </Button>
+            {!isReadOnly && (
+              <>
+                {isDirty ? (
+                  <span className="text-sm font-medium text-muted-foreground tabular-nums">
+                    {statusOverrides.size} Unsaved Change
+                    {statusOverrides.size !== 1 ? "s" : ""}
+                  </span>
+                ) : null}
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setSaveError(null);
+                    setSaveConfirmOpen(true);
+                  }}
+                  disabled={!isDirty || isSaving}
+                >
+                  Save Changes
+                </Button>
+              </>
             )}
           </>
         }
@@ -1260,17 +1203,9 @@ export function TrackerWorkspace({
         </InlineAlert>
       )}
 
-      {!isReadOnly && isDirty && (
-        <InlineAlert variant="warning">
-          {statusOverrides.size} unsaved change
-          {statusOverrides.size !== 1 ? "s" : ""} — click{" "}
-          <strong>Update</strong> to save.
-        </InlineAlert>
-      )}
-
-      {saveError && !pendingSwitch && (
+      {saveError && !saveConfirmOpen ? (
         <InlineAlert variant="error">{saveError}</InlineAlert>
-      )}
+      ) : null}
 
       {structures.length === 0 && (
         <EmptyState
@@ -1359,8 +1294,13 @@ export function TrackerWorkspace({
       {/* ── Dialogs ──────────────────────────────────────────────────────── */}
       <ConfirmDialog
         open={confirmNavHref !== null}
-        message="You have unsaved changes. If you leave now, your changes will be lost."
+        title="You have unsaved changes"
+        message="Do you want to leave without saving?"
         onConfirm={() => {
+          clearAllTrackerPendingStatuses();
+          setStatusOverrides(new Map());
+          setSaveError(null);
+          setSaveConfirmOpen(false);
           if (confirmNavHref) {
             navigateWithProgress(confirmNavHref, { bypassGuard: true });
           }
@@ -1368,15 +1308,19 @@ export function TrackerWorkspace({
         }}
         onCancel={() => setConfirmNavHref(null)}
       />
-      <SwitchGuardDialog
-        open={pendingSwitch !== null}
-        region={selectedRegion}
-        tactic={currentTacticName}
+      <TrackerSaveConfirmDialog
+        open={saveConfirmOpen}
+        summary={saveSummary}
         isSaving={isSaving}
         saveError={saveError}
-        onSave={() => { void handleSwitchSave(); }}
-        onDiscard={handleSwitchDiscard}
-        onStay={() => setPendingSwitch(null)}
+        onConfirm={() => {
+          void executeSave();
+        }}
+        onCancel={() => {
+          if (isSaving) return;
+          setSaveConfirmOpen(false);
+          setSaveError(null);
+        }}
       />
       <HistoryModal
         campaignId={campaignId}

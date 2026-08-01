@@ -1,8 +1,10 @@
 # AI_HANDOFF.md — Devin AI Onboarding Guide
 
-> This file is the entry point for Devin AI (or any AI engineer) taking over Work Tracker development.
+> **Superseded for day-to-day work.** Start with [`docs/BRAIN.md`](docs/BRAIN.md), then [`docs/developer-guide.md`](docs/developer-guide.md).  
+> This file remains as a historical Devin onboarding checklist and may lag the current implementation.
 
 ---
+
 
 ## Objective
 

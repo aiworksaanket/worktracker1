@@ -9,7 +9,7 @@
  *     • PAC (VTDA & BCITDA): Jun 12 (Fri) onwards
  *         ○ TacomaGas & TundraGas (HIN, CHT & CHS) - Jun 12 (Fri)
  *         ○ PriusPlugHyb (FIL) - Jun 12 (Fri)
- *     • ATL: Fully Live by Jun 17 (Wed)
+ *     • ATL: Fully live by Jun 17 (Wed)
  *         ○ ...
  *
  * One titled report is produced per Tactic. The report is a *temporary working
@@ -168,7 +168,7 @@ export type ReportRegionBlock = {
   id: string;
   /** Left side of the header, e.g. "PAC (VTDA & BCITDA)" or "ATL". Editable. */
   heading: string;
-  /** Right side, e.g. "Jun 12 (Fri) onwards" / "Fully Live by Jun 17 (Wed)". */
+  /** Right side, e.g. "Jun 12 (Fri) onwards" / "Fully live by Jun 17 (Wed)". */
   dateLabel: string;
   rows: ReportRow[];
 };
@@ -677,7 +677,7 @@ function dateLabelFor(
     const allLive = status.total > 0 && status.live >= status.total;
     const distinctDates = [...new Set(status.liveDates)].sort();
     if (allLive && distinctDates.length === 1) {
-      return `Fully Live by ${formatDate(distinctDates[0])}`;
+      return `Fully live by ${formatDate(distinctDates[0])}`;
     }
     const earliestLive = distinctDates[0];
     if (earliestLive) {

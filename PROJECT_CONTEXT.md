@@ -1,6 +1,7 @@
 # PROJECT_CONTEXT.md — Work Tracker Save State
 
-> **Read this file first after cloning.** It captures where the project stands today as of the Devin AI handoff (July 2026).
+> **Outdated handoff snapshot.** For current truth use **[`docs/BRAIN.md`](docs/BRAIN.md)** and [`docs/README.md`](docs/README.md).  
+> This file is kept for historical Devin handoff context only.
 
 ---
 
@@ -9,11 +10,11 @@
 | Item | Value |
 |---|---|
 | Package version | `0.1.0` |
-| Documentation version | V2.1 (Pacing Phase 1 + Project Brain) |
-| Next.js | 16.2.9 |
+| Documentation | See `docs/BRAIN.md` (post security-hardening) |
+| Next.js | **16.2.12** (was 16.2.9 at older handoff) |
 | React | 19.2.4 |
 | TypeScript | 5.x |
-| Node (dev environment) | v22.21.0 |
+| Node (dev environment) | v22.x |
 
 ---
 

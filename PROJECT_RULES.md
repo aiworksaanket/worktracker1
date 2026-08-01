@@ -68,7 +68,7 @@ Server actions orchestrate: auth check → lib logic → Supabase → revalidate
 When modifying Timeline:
 - Read [docs/timeline.md](docs/timeline.md) and [docs/flows/timeline-flow.md](docs/flows/timeline-flow.md)
 - Do not change grouping rules (combined/separate/standalone) without approval
-- Do not change date label logic ("Fully Live by" vs "onwards")
+- Do not change date label logic ("Fully live by" vs "onwards")
 - Do not change title format or tactic label mapping
 - Do not add DB mutations to timeline actions
 

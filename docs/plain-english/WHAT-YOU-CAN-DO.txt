@@ -1,0 +1,93 @@
+WHAT YOU CAN DO IN THIS PROJECT
+===============================
+
+This list covers the main things WorkTracker360 can do today.
+
+
+1) Log in securely
+------------------
+- Sign in with your work email and password
+- Sign out when finished
+- Only invited users can access the app
+
+
+2) Campaign Builder
+-------------------
+- Create and manage Campaign Types (templates)
+- Create a new Campaign
+- Copy from an existing Campaign (optional)
+- Set campaign start and end dates
+- Organize regions and sub-regions
+- Choose tactics (Display, Social, YouTube, and others)
+- For Social: work with variants (Regular, Animated, Video, Carousel)
+- Assign languages and nameplates
+- Quickly add a language or nameplate when needed
+- Generate / Update structures so Tracker items are created
+- Remove structures that are no longer in the plan (with confirmation)
+- Manage the global nameplate library
+- Set a campaign to Active, Inactive, or Archived (admin)
+
+
+3) Tracker
+----------
+- Open a campaign’s Tracker board
+- See items grouped by region / tactic / nameplate
+- Drag items between:
+    Pending
+    Approval Pending (mainly for Social)
+    Live
+- Save your changes with Update
+- Change the go-live date for Live items
+- View history of status changes
+- Work on Inactive campaigns (still editable)
+- View Archived campaigns as read-only
+
+
+4) Timeline
+-----------
+- Choose a campaign type and/or a specific campaign
+- Optionally set a date range
+- Generate a status report of what is currently Live
+- Use the report for client / internal updates
+- Copy or export according to the tools shown in the app
+- Important: Timeline does NOT change Tracker data
+  It only reads what is live right now
+
+
+5) Dashboard
+------------
+- See overall campaign progress
+- Focus on Active campaigns
+- Understand how much work is Live vs total
+- Spot where progress is strong or behind
+
+
+6) Pacing
+---------
+- Open pacing views such as:
+    ITTT
+    Newcomer
+    Part Service
+- Sync latest numbers from Google Sheets (when sync is enabled)
+- See under / on-track / over pacing
+- Drill into tactics and regions
+- Admins can validate the Google Sheet connection before live sync is turned on
+
+
+7) Everyday team outcomes
+-------------------------
+With this project the team can:
+- Keep one source of truth for campaign structure
+- Know what is live without hunting through sheets
+- Produce cleaner status updates faster
+- See progress at a glance
+- Check budget pacing next to operational tracking
+
+
+What it does not do (so expectations stay clear)
+------------------------------------------------
+- It does not buy media or place ads by itself
+- It does not replace your full finance system
+- It does not let the public create accounts
+- Timeline does not “save over” Tracker history as a separate write
+- Pacing numbers come from Sheets, not from dragging Tracker cards

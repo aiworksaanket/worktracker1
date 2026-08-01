@@ -1,0 +1,64 @@
+QUICK START FOR USERS
+=====================
+
+You do not need to be a developer.
+
+
+Step 1 — Get access
+-------------------
+Ask an admin to create your login.
+You cannot self-register.
+
+
+Step 2 — Open the app and log in
+--------------------------------
+1. Open the WorkTracker website link from your team
+2. Enter your email and password
+3. Click log in
+
+
+Step 3 — Learn the menu
+-----------------------
+Dashboard         → big-picture progress
+Pacing            → budget pacing from Sheets
+Tracker           → mark ads pending / live
+Timeline          → build a status report
+Campaign Builder  → create and set up campaigns
+
+
+Step 4 — Typical first tasks
+----------------------------
+A) If you are updating live status:
+   Tracker → pick campaign → drag items → click Update
+
+B) If you need a report:
+   Timeline → choose filters → Generate
+
+C) If you are setting up a new campaign:
+   Campaign Builder → create campaign → configure → Generate / Update
+
+D) If you need pacing numbers:
+   Pacing → open the right view → Sync (if enabled)
+
+
+Step 5 — If something looks wrong
+---------------------------------
+- Campaign missing from Dashboard?
+  It may be Inactive or Archived.
+
+- Dragged Tracker cards but nothing stuck?
+  Click Update to save.
+
+- Timeline empty?
+  Make sure items are Live in Tracker first.
+
+- Cannot log in?
+  Ask an admin to check your account.
+
+
+Want the full simple guides?
+----------------------------
+Read the other files in this same folder:
+  WHAT-IS-THIS-PROJECT.txt
+  HOW-IT-WORKS.txt
+  WHAT-YOU-CAN-DO.txt

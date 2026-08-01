@@ -1,8 +1,11 @@
 # Deployment
 
-Production deployment guide for Work Tracker. The typical target is **Vercel** with **Supabase** as the database and auth provider.
+Production deployment guide for WorkTracker360. The typical target is **Vercel** with **Supabase** as the database and auth provider.
+
+Also read: [release-process.md](./release-process.md) (merge, tags, rollback) · [BRAIN.md](./BRAIN.md)
 
 ---
+
 
 ## Environment Variables
 

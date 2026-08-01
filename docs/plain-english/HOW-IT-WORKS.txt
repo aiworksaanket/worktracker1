@@ -1,0 +1,94 @@
+HOW THIS PROJECT WORKS
+======================
+
+Big picture (simple)
+--------------------
+Think of the app as five rooms connected in a natural order:
+
+  1. Campaign Builder   — plan what should exist
+  2. Tracker            — mark what is pending or live
+  3. Timeline           — turn live status into a report
+  4. Dashboard          — see overall progress
+  5. Pacing             — check budget pacing from Sheets
+
+
+The main story (step by step)
+-----------------------------
+1. Someone sets up a Campaign Type (a reusable template).
+   Example: ITTT with its regions, languages, and nameplates.
+
+2. Someone creates a Campaign (one real flight of that type).
+   Example: “ITTT July 2026”.
+   They can start blank or copy from an older campaign.
+
+3. In Campaign Builder they choose:
+   - which regions
+   - which tactics
+   - which languages
+   - which nameplates
+   Then they click Generate / Update.
+
+4. The system creates Tracker items.
+   Each item is basically: one nameplate + one language in one region/tactic.
+
+5. Teammates use the Tracker to move items:
+   Pending → (sometimes Approval Pending) → Live
+
+6. When items are Live, Timeline can build a client-facing status report.
+
+7. Dashboard shows progress for Active campaigns
+   (how many items are Live out of total).
+
+8. Separately, Pacing pulls spend/budget numbers from a Google Sheet
+   so the team can see if pacing is under, on track, or over.
+
+
+Important ideas in plain words
+------------------------------
+Campaign Type
+  A reusable template (the “recipe”).
+
+Campaign
+  One real campaign built from that recipe.
+
+Structure
+  A specific combo like: Region + Tactic (+ variant for Social).
+
+Tracker item
+  One trackable unit: Nameplate + Language under a structure.
+
+Live
+  Means the ad is in market / done for tracking purposes.
+  Progress only counts Live items.
+
+Inactive campaign
+  Hidden from Dashboard totals, but Tracker can still be edited.
+
+Archived campaign
+  Locked for editing in Tracker (view only).
+
+
+Two different data paths
+------------------------
+Path A — Operations (Builder / Tracker / Timeline / Dashboard)
+  Built and updated inside WorkTracker360.
+
+Path B — Pacing
+  Comes from Google Sheets. Syncing copies sheet numbers into the app.
+  Pacing does not change Tracker statuses.
+
+
+Who can do what (simple)
+------------------------
+- Any signed-in teammate can update Tracker and sync Pacing
+  (this is intentional for this internal team tool).
+- Some setup and delete actions are for admins only
+  (for example changing campaign Active/Inactive/Archived,
+   editing campaign type templates, deleting campaigns).
+
+
+How login works
+---------------
+1. An admin creates your account.
+2. You open the website and log in with email + password.
+3. There is no public “Sign up” button.

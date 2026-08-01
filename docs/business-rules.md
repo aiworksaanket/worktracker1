@@ -10,9 +10,10 @@ This document captures every implemented business rule in Work Tracker. These en
 |---|---|
 | All routes except `/login` and `/auth/*` require authentication | `proxy.ts` redirects unauthenticated users |
 | Two roles: `admin` and `team` | `profiles.role` enum |
-| Admin can: build structures, generate, edit templates, sync pacing, delete campaigns | `requireAdmin()` in server actions |
-| Team can: update tracker item statuses | `requireUser()` for tracker saves |
-| Server always re-verifies role | `lib/auth.ts` — UI gating is not security |
+| **Operational access:** any authenticated user may update tracker items and sync pacing | Intentional product decision — `requireUser()` |
+| Admin-gated: build/generate structures, edit campaign types/templates, delete campaigns/nameplates, change campaign Active/Inactive/Archived, validate Sheets connection | `requireAdmin()` in those Server Actions |
+| `profiles.role` cannot be changed from an application session | DB trigger + column grants; change roles in SQL Editor |
+| Server always re-verifies role/session | `lib/auth.ts` — UI gating is not security |
 
 ---
 
@@ -125,6 +126,13 @@ The Approval Pending column is only rendered when the selected tactic is Social.
 
 `/tracker` resolves to the latest campaign that has tracker items (not just the newest empty campaign).
 
+### Tracker unsaved changes
+
+- Status drag-and-drop updates stay in local memory until the user confirms **Save Changes**.
+- Switching Region, Sub Region, Tactic, or Campaign inside Tracker does **not** prompt to save/discard.
+- Save opens a hierarchical confirmation (status transition → region → tactic → items), then persists one batch via `updateTrackerItemStatuses`.
+- Leaving Tracker (Dashboard, other modules, refresh, tab close) warns about unsaved changes. Confirming leave discards pending overrides.
+
 ---
 
 ## Campaign Timeline
@@ -169,7 +177,7 @@ Sub-regions with identical row signatures under a combined parent share one head
 
 | Condition | Label |
 |---|---|
-| All items in heading scope are live, same date | `Fully Live by Jun 15 (Wed)` |
+| All items in heading scope are live, same date | `Fully live by Jun 15 (Wed)` |
 | Partially live or multiple dates | `Jun 15 (Wed) onwards` |
 
 Date format: `Mon DD (Weekday)` — e.g. `Jun 12 (Fri)`.
@@ -191,7 +199,7 @@ Date format: `Mon DD (Weekday)` — e.g. `Jun 12 (Fri)`.
 For each (tactic, region leaf):
 - `total` = all tracker items in that scope
 - `reached` = items with `status = live`
-- `fullyReached` = `reached >= total` (drives "Fully Live by" vs "onwards")
+- `fullyReached` = `reached >= total` (drives "Fully live by" vs "onwards")
 
 ### Campaign year in title
 

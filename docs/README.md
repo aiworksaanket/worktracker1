@@ -1,104 +1,70 @@
-# Work Tracker Documentation
+# WorkTracker360 Documentation
 
-> **New here?** Read [START_HERE.md](./START_HERE.md) first.
+Internal documentation for developers, operators, and AI assistants.
+
+**Source of truth:** [BRAIN.md](./BRAIN.md)
 
 ---
 
-## Handoff Package (Devin AI)
+## Start here
 
-| Document | Purpose |
+| Audience | Read first |
 |---|---|
-| [../AI_HANDOFF.md](../AI_HANDOFF.md) | AI onboarding guide |
-| [../PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md) | Project save state |
-| [../PROJECT_RULES.md](../PROJECT_RULES.md) | Engineering rules |
-| [../PROJECT_STATUS.md](../PROJECT_STATUS.md) | Development status |
-| [ai/engineering-handoff-report.md](./ai/engineering-handoff-report.md) | Full handoff report |
-| [ai/onboarding.md](./ai/onboarding.md) | Understanding report template |
+| New developer | [getting-started.md](./getting-started.md) → [developer-guide.md](./developer-guide.md) |
+| AI assistant | [BRAIN.md](./BRAIN.md) → [business-rules.md](./business-rules.md) |
+| Non-technical user | [plain-english/README.txt](./plain-english/README.txt) · [user-guide.md](./user-guide.md) |
+| Security review | [security.md](./security.md) |
 
 ---
 
-## Core Documentation
+## Core docs
 
-| Document | Purpose |
+| Doc | What it covers |
 |---|---|
-| [START_HERE.md](./START_HERE.md) | Quick start for new engineers |
-| [brain.md](./brain.md) | Project brain — main entry point |
-| [vision.md](./vision.md) | Why Work Tracker exists |
-| [architecture.md](./architecture.md) | System architecture |
-| [database.md](./database.md) | Database tables + relationships |
-| [business-rules.md](./business-rules.md) | All business rules |
-| [deployment.md](./deployment.md) | Env vars + production |
-| [security.md](./security.md) | Security policies |
-| [coding-guidelines.md](./coding-guidelines.md) | Code conventions |
-| [glossary.md](./glossary.md) | Domain terminology |
+| [getting-started.md](./getting-started.md) | Install, run, first login |
+| [installation.md](./installation.md) | Environment setup details |
+| [architecture.md](./architecture.md) | System design + diagrams |
+| [project-structure.md](./project-structure.md) | Folders and responsibilities |
+| [database.md](./database.md) | Tables, constraints, triggers |
+| [supabase.md](./supabase.md) | How we use Supabase |
+| [authentication.md](./authentication.md) | Login and sessions |
+| [authorization.md](./authorization.md) | Roles and Server Action gates |
+| [server-actions.md](./server-actions.md) | Mutation entry points |
+| [validation.md](./validation.md) | Input validation |
+| [security.md](./security.md) | Threat model and hardening |
+| [developer-guide.md](./developer-guide.md) | End-to-end engineering guide |
+| [coding-standards.md](./coding-standards.md) | Conventions |
+| [contributing.md](./contributing.md) | How to contribute |
+| [deployment.md](./deployment.md) | Production deploy |
+| [release-process.md](./release-process.md) | Merge, tag, rollback |
+| [troubleshooting.md](./troubleshooting.md) | Common failures |
+| [faq.md](./faq.md) | Short answers |
+| [changelog.md](./changelog.md) | History |
 
 ---
 
-## Module Documentation
+## Product modules
 
-| Module | Doc | Flow diagram |
-|---|---|---|
-| Dashboard | [modules/dashboard.md](./modules/dashboard.md) | [flows/dashboard-flow.md](./flows/dashboard-flow.md) |
-| Auth | [modules/auth.md](./modules/auth.md) | — |
-| Campaign Builder | [campaign-builder.md](./campaign-builder.md) | [flows/campaign-builder-flow.md](./flows/campaign-builder-flow.md) |
-| Tracker | [tracker.md](./tracker.md) | [flows/tracker-flow.md](./flows/tracker-flow.md) |
-| Timeline | [timeline.md](./timeline.md) | [flows/timeline-flow.md](./flows/timeline-flow.md) |
-| Pacing | [pacing.md](./pacing.md) | [flows/pacing-sync-flow.md](./flows/pacing-sync-flow.md) |
-
-Full index: [modules/README.md](./modules/README.md)
-
----
-
-## Data Flow Diagrams
-
-| Diagram | File |
+| Doc | Module |
 |---|---|
-| Overall architecture | [flows/overall-architecture.md](./flows/overall-architecture.md) |
-| Campaign Builder | [flows/campaign-builder-flow.md](./flows/campaign-builder-flow.md) |
-| Tracker | [flows/tracker-flow.md](./flows/tracker-flow.md) |
-| Timeline | [flows/timeline-flow.md](./flows/timeline-flow.md) |
-| Pacing sync | [flows/pacing-sync-flow.md](./flows/pacing-sync-flow.md) |
-| Dashboard | [flows/dashboard-flow.md](./flows/dashboard-flow.md) |
+| [user-guide.md](./user-guide.md) | How to use the app (simple English) |
+| [campaign-builder.md](./campaign-builder.md) | Templates + generate |
+| [tracker.md](./tracker.md) | Status Kanban |
+| [timeline.md](./timeline.md) | Client report generator |
+| [pacing.md](./pacing.md) | Sheets sync + KPIs |
+| [dashboard.md](./dashboard.md) | Progress dashboard |
+| [business-rules.md](./business-rules.md) | Rules you must not break |
+| [glossary.md](./glossary.md) | Domain terms |
 
 ---
 
-## Knowledge Base
+## Supporting / archive
 
-| Document | Purpose |
+| Path | Notes |
 |---|---|
-| [knowledge/known-limitations.md](./knowledge/known-limitations.md) | Current limitations |
-| [knowledge/technical-debt.md](./knowledge/technical-debt.md) | Technical debt |
-| [knowledge/repository-health.md](./knowledge/repository-health.md) | Repo health report |
-| [knowledge/dependency-report.md](./knowledge/dependency-report.md) | Dependency analysis |
-| [knowledge/security-review.md](./knowledge/security-review.md) | Security audit |
+| [flows/](./flows/) | Older flow diagrams (may lag — prefer architecture + module docs) |
+| [decisions/](./decisions/) | Architecture Decision Records |
+| [knowledge/](./knowledge/) | Audit notes, logging, validation history |
+| [ai/](./ai/) | Historical handoff reports |
 
----
-
-## History & Planning
-
-| Document | Purpose |
-|---|---|
-| [history/changelog.md](./history/changelog.md) | Version history |
-| [future-roadmap.md](./future-roadmap.md) | Planned work |
-| [decisions/](./decisions/) | Architectural Decision Records |
-
----
-
-## Legacy Docs (uppercase)
-
-Pre-handoff documentation still valid but superseded by lowercase docs:
-
-`BRAIN.md`, `ARCHITECTURE.md`, `DATABASE.md`, `CAMPAIGN_BUILDER.md`, `WORK_TRACKER.md`, `TIMELINE.md`, `DASHBOARD.md`, `PROJECT_PRINCIPLES.md`, `CONTRIBUTING.md`, `ROADMAP.md`, `CHANGELOG.md`
-
-Prefer lowercase docs for new work.
-
----
-
-## Maintenance
-
-When adding or changing features, update:
-1. Relevant module doc or flow diagram
-2. `business-rules.md` if rules change
-3. `PROJECT_STATUS.md` if module status changes
-4. `history/changelog.md` for releases
-5. `database.md` if schema changes
+If an archive doc conflicts with BRAIN.md, trust BRAIN.md.

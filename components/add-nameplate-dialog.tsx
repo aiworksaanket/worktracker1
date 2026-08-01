@@ -80,7 +80,6 @@ export function AddNameplateDialog() {
               id="nameplate-name"
               required
               autoFocus
-              placeholder="Pixel 9 Pro"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />

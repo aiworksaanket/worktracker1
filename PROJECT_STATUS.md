@@ -32,7 +32,7 @@
 ### Campaign Timeline (V1.3)
 - [x] `generateTimeline()` read-only server action
 - [x] `buildTimelineReport()` with grouping + formatting
-- [x] "Fully Live by X" / "X onwards" coverage logic
+- [x] "Fully live by X" / "X onwards" coverage logic
 - [x] Eastern Canada timezone
 - [x] In-UI editor, validation, copy, export
 

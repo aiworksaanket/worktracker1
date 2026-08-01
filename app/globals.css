@@ -91,10 +91,10 @@
   --sidebar-accent-foreground: #191c1e;
   --sidebar-border: #c6c6cd;
   --sidebar-ring: #8b0000;
-  /* Semantic status — pacing + pending affordances */
-  --status-under: #c45c5c;
-  --status-on: #3d8f6a;
-  --status-over: #4a7ab5;
+  /* Semantic status — pacing + pending affordances (deep saturated) */
+  --status-under: #c02626;
+  --status-on: #167a45;
+  --status-over: #1f63bf;
   --status-pending: color-mix(in srgb, var(--primary) 12%, white);
   --status-not-live: #c6c6cd;
 }
@@ -133,9 +133,9 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
-  --status-under: oklch(0.65 0.14 25);
-  --status-on: oklch(0.68 0.12 160);
-  --status-over: oklch(0.68 0.1 250);
+  --status-under: oklch(0.55 0.21 25);
+  --status-on: oklch(0.56 0.16 155);
+  --status-over: oklch(0.55 0.17 250);
   --status-pending: oklch(0.35 0.04 25);
   --status-not-live: oklch(0.4 0 0);
 }

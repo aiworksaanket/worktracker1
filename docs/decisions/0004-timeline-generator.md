@@ -34,12 +34,12 @@ Build the Timeline as a **pure read-only report generator** driven by `campaign_
 
 The timeline is generated from `campaign_tracker_history`, NOT from current `campaign_tracker_items.status`.
 
-**Rationale**: History captures *when* items went live, not just *that* they are live. The Timeline needs timestamps for "Fully Live by X" logic.
+**Rationale**: History captures *when* items went live, not just *that* they are live. The Timeline needs timestamps for "Fully live by X" logic.
 
-### "Fully Live by X" vs "X onwards"
+### "Fully live by X" vs "X onwards"
 
 Coverage tracks total vs reached items per (tactic, region):
-- `coverage.reached === coverage.total` → "Fully Live by [latest date]"
+- `coverage.reached === coverage.total` → "Fully live by [latest date]"
 - `coverage.reached < coverage.total` → "[earliest live date] onwards"
 
 **Rationale**: The client report needs to distinguish between "all ads live" and "partial live + more coming."
@@ -69,7 +69,7 @@ The generated report can be edited in-UI before copying. Validation (`lib/timeli
 
 | Alternative | Reason Not Chosen |
 |---|---|
-| Generate from current status only (no history) | No timestamps available; can't compute "Fully Live by" |
+| Generate from current status only (no history) | No timestamps available; can't compute "Fully live by" |
 | Store generated report in DB | Reports are derived data; storing them creates sync issues |
 | Real-time live timeline (no generate button) | Too expensive to query for every render; button-based is correct |
 | Single-campaign-only | Users need cross-campaign type reports |
