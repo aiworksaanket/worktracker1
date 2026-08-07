@@ -201,6 +201,11 @@ export type PacingView = {
   label: string;
   campaign_type: string;
   active: boolean;
+  /**
+   * Settings: show on Dashboard + Campaign Pacing UI.
+   * Sync ignores this flag and continues when false.
+   */
+  show_pacing: boolean;
   created_at: string;
 };
 
@@ -576,6 +581,7 @@ export type Database = {
           label: string;
           campaign_type: string;
           active?: boolean;
+          show_pacing?: boolean;
           created_at?: string;
         };
         Update: {
@@ -584,6 +590,7 @@ export type Database = {
           label?: string;
           campaign_type?: string;
           active?: boolean;
+          show_pacing?: boolean;
           created_at?: string;
         };
         Relationships: [];

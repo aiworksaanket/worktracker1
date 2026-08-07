@@ -16,8 +16,9 @@ It helps the team:
 1. Build campaign structures (regions × tactics × variants × languages × nameplates)
 2. Track which ads are pending / approval-pending / live
 3. Generate client-facing Timeline reports
-4. See Dashboard progress
-5. Sync budget pacing from Google Sheets
+4. Maintain Campaign Status sheets (client spreadsheet / Excel) from Tracker dates
+5. See Dashboard progress
+6. Sync budget pacing from Google Sheets
 
 There is **no public signup**. Users are created manually in Supabase Auth.
 
@@ -87,9 +88,11 @@ flowchart TD
 | Pacing | `/pacing`, `/pacing/ittt-july`, `/pacing/newcomer-july`, `/pacing/partservice`, `/pacing/[viewSlug]/[tacticSlug]` | Sheets → DB sync |
 | Tracker | `/tracker`, `/campaigns/[id]/tracker` | Kanban statuses |
 | Timeline | `/timeline` | Read-only report generator |
+| Campaign Status | `/campaign-status` | Client spreadsheet from Tracker + Excel export |
 | Campaign Builder | `/campaign-builder`, `/campaign-builder/[campaignId]` | Templates + generate |
 | Campaign Types | `/campaign-types`, `/campaign-types/[id]` | Type library / template editor |
 | Nameplates | `/campaign-builder/nameplates` | Global nameplate library |
+| Settings | `/settings` | Admin config — Phase 1: Dashboard Show Pacing per `pacing_views` |
 | Home | `/` | Redirects into app shell / dashboard |
 
 ---
@@ -102,6 +105,8 @@ flowchart TD
 | `app/(protected)/campaign-types/actions.ts` | `requireAdmin` | CRUD types + `saveCampaignTypeTemplate` |
 | `app/(protected)/tracker/actions.ts` | `requireUser` / `requireAdmin` for campaign status | `updateTrackerItemStatuses`, `updateTrackerGoLiveDates`, `updateCampaignStatus` |
 | `app/(protected)/timeline/actions.ts` | authenticated session | `generateTimeline` (read-only) |
+| `app/(protected)/campaign-status/actions.ts` | `requireUser` | `loadCampaignStatusSheet`, `updateCampaignStatusCell`, `exportCampaignStatusExcel` |
+| `app/(protected)/settings/actions.ts` | `requireAdmin` | `setPacingViewShowPacing` |
 | `app/(protected)/pacing/actions.ts` | `requireUser` for sync; `requireAdmin` for connection validate | `syncPacingView`, overview/detail loaders |
 
 ---
@@ -194,11 +199,17 @@ Builder UI → `generateCampaignStructures` → upsert structures → sync child
 ### Update tracker
 Drag in UI accumulates in-memory across region/tactic/campaign switches → Save confirmation summary → `updateTrackerItemStatuses` (sets/clears `go_live_date` when entering/leaving live). Leaving Tracker (not in-module navigation) warns about unsaved changes.
 
+### Campaign Status
+Select campaign → sheet pivots Tracker items into Language × Nameplate grids (tactic tabs). Cell date edit → `updateCampaignStatusCell` (live + date, or pending). Export Excel → ExcelJS workbook for clients. No duplicate structure tables — see [campaign-status.md](./campaign-status.md).
+
 ### Timeline
 Pick filters → `generateTimeline` → builds report in memory from **current live** items + go-live dates (not a mutation).
 
 ### Pacing sync
 Any authenticated user → `syncPacingView` when live sync enabled → reads Sheets → upserts pacing tables.
+
+### Settings (Dashboard Show Pacing)
+Admin toggles `pacing_views.show_pacing`. Dashboard cards and Campaign Pacing nav/pages read only views with `show_pacing = true`. Sync ignores the flag. See [settings.md](./settings.md).
 
 ---
 

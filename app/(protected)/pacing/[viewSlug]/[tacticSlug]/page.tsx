@@ -6,10 +6,8 @@ import {
   getPacingTacticDetail,
 } from "@/app/(protected)/pacing/actions";
 import { PacingTacticDetailClient } from "@/components/pacing/pacing-tactic-detail-client";
-import {
-  PACING_VIEW_SLUGS,
-  tacticSlugToName,
-} from "@/lib/pacing/constants";
+import { tacticSlugToName } from "@/lib/pacing/constants";
+import { redirectIfPacingViewHidden } from "@/lib/pacing/visibility";
 
 type Props = {
   params: Promise<{ viewSlug: string; tacticSlug: string }>;
@@ -18,9 +16,7 @@ type Props = {
 export default async function PacingTacticDetailPage({ params }: Props) {
   const { viewSlug, tacticSlug } = await params;
 
-  if (!PACING_VIEW_SLUGS.includes(viewSlug as (typeof PACING_VIEW_SLUGS)[number])) {
-    notFound();
-  }
+  await redirectIfPacingViewHidden(viewSlug);
 
   const tacticName = tacticSlugToName(tacticSlug);
   if (!tacticName) {

@@ -132,6 +132,7 @@ export async function updateTrackerItemStatuses(
     revalidatePath(`/campaigns/${campaignIdResult.value}/tracker`);
     revalidatePath("/dashboard");
     revalidatePath("/tracker");
+    revalidatePath("/campaign-status");
     return { ok: true };
   } catch (error) {
     return toCaughtActionFailure(error, {
@@ -223,6 +224,7 @@ export async function updateTrackerGoLiveDates(
 
     revalidatePath(`/campaigns/${campaignIdResult.value}/tracker`);
     revalidatePath("/dashboard");
+    revalidatePath("/campaign-status");
     return { ok: true };
   } catch (error) {
     return toCaughtActionFailure(error, {

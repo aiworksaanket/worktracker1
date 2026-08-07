@@ -5,8 +5,11 @@ import {
   getPacingSyncStatus,
 } from "@/app/(protected)/pacing/actions";
 import { PacingOverviewClient } from "@/components/pacing/pacing-overview-client";
+import { redirectIfPacingViewHidden } from "@/lib/pacing/visibility";
 
 export default async function PartservicePacingPage() {
+  await redirectIfPacingViewHidden(PARTSERVICE_VIEW_SLUG);
+
   const [data, session, syncStatus] = await Promise.all([
     getPacingOverview(PARTSERVICE_VIEW_SLUG),
     getSessionProfile(),

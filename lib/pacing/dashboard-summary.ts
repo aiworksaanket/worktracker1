@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { shouldShowPacingViewOnDashboard } from "@/lib/campaign-visibility";
-import { PACING_VIEW_LABELS, PACING_VIEW_SLUGS } from "@/lib/pacing/constants";
+import { PACING_VIEW_LABELS } from "@/lib/pacing/constants";
+import { listActivePacingViews } from "@/lib/pacing/visibility";
 import type { Database } from "@/types/database";
 
 type DbClient = SupabaseClient<Database>;
@@ -10,10 +10,16 @@ type DbClient = SupabaseClient<Database>;
  * Dashboard-facing campaign-type summary — read directly from
  * `pacing_view_rollups` (computed during sync). No calculation happens
  * here or in the Dashboard UI; this is a pure read + shape mapping.
+ *
+ * All active pacing views keep a Dashboard slot. When Settings turns
+ * Show Pacing OFF, the card still renders as an empty placeholder so the
+ * layout does not collapse. Campaign Pacing nav/pages still hide OFF views.
  */
 export type PacingDashboardCardData = {
   viewSlug: string;
   viewLabel: string;
+  /** Settings: when false, Dashboard shows an empty container for this slot. */
+  showPacing: boolean;
   totalBudget: number;
   amountSpent: number;
   campaignSpendPct: number | null;
@@ -24,17 +30,15 @@ export type PacingDashboardCardData = {
   lastSyncAt: string | null;
 };
 
-export type PacingDashboardVisibility = {
-  /** Types with ≥1 dashboard-visible WorkTracker campaign. */
-  activeCampaignTypes: Iterable<string>;
-  /** All distinct campaign_type values on WorkTracker campaigns (any status). */
-  knownCampaignTypes: Iterable<string>;
-};
-
-function emptyCard(viewSlug: string): PacingDashboardCardData {
+function emptyCard(
+  viewSlug: string,
+  viewLabel: string | undefined,
+  showPacing: boolean
+): PacingDashboardCardData {
   return {
     viewSlug,
-    viewLabel: PACING_VIEW_LABELS[viewSlug] ?? viewSlug,
+    viewLabel: viewLabel ?? PACING_VIEW_LABELS[viewSlug] ?? viewSlug,
+    showPacing,
     totalBudget: 0,
     amountSpent: 0,
     campaignSpendPct: null,
@@ -47,58 +51,40 @@ function emptyCard(viewSlug: string): PacingDashboardCardData {
 }
 
 /**
- * Loads one campaign-type summary card per active pacing view, in
- * PACING_VIEW_SLUGS order, for the Dashboard's Campaign Spend cards.
- *
- * Sheet-only views (no matching WorkTracker campaign, e.g. P&S today) always
- * show their rollup. Views that map to Builder campaigns are hidden only when
- * every matching campaign is Inactive/Archived.
+ * Loads one summary card slot per active pacing view (stable Dashboard layout).
+ * OFF views return showPacing=false with zeroed metrics for the empty shell.
  */
 export async function loadPacingDashboardSummaries(
-  supabase: DbClient,
-  visibility?: PacingDashboardVisibility
+  supabase: DbClient
 ): Promise<PacingDashboardCardData[]> {
-  const { data: views } = await supabase
-    .from("pacing_views")
-    .select("id, slug, label, campaign_type")
-    .eq("active", true);
+  const views = await listActivePacingViews(supabase);
+  if (views.length === 0) return [];
 
-  if (!views || views.length === 0) {
-    return PACING_VIEW_SLUGS.map((slug) => emptyCard(slug));
-  }
-
-  const viewIds = views.map((v) => v.id);
-  const { data: rollups } = await supabase
-    .from("pacing_view_rollups")
-    .select("*")
-    .in("pacing_view_id", viewIds);
+  const visibleIds = views.filter((v) => v.show_pacing).map((v) => v.id);
+  const { data: rollups } =
+    visibleIds.length > 0
+      ? await supabase
+          .from("pacing_view_rollups")
+          .select("*")
+          .in("pacing_view_id", visibleIds)
+      : { data: [] as never[] };
 
   const rollupByViewId = new Map((rollups ?? []).map((r) => [r.pacing_view_id, r]));
-  const viewBySlug = new Map(views.map((v) => [v.slug, v]));
 
-  return PACING_VIEW_SLUGS.map((slug) => {
-    const view = viewBySlug.get(slug);
-    if (!view) return emptyCard(slug);
-
-    if (
-      visibility &&
-      !shouldShowPacingViewOnDashboard(
-        view.campaign_type,
-        visibility.activeCampaignTypes,
-        visibility.knownCampaignTypes
-      )
-    ) {
-      return { ...emptyCard(slug), viewLabel: view.label };
+  return views.map((view) => {
+    if (!view.show_pacing) {
+      return emptyCard(view.slug, view.label, false);
     }
 
     const rollup = rollupByViewId.get(view.id);
     if (!rollup) {
-      return { ...emptyCard(slug), viewLabel: view.label };
+      return emptyCard(view.slug, view.label, true);
     }
 
     return {
-      viewSlug: slug,
+      viewSlug: view.slug,
       viewLabel: view.label,
+      showPacing: true,
       totalBudget: Number(rollup.total_budget),
       amountSpent: Number(rollup.amount_spent),
       campaignSpendPct:

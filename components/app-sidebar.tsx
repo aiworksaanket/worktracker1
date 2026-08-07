@@ -12,7 +12,9 @@ import {
   LayoutDashboard,
   List,
   Menu,
+  Settings,
   Shield,
+  Table2,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -59,7 +61,9 @@ type SectionId =
   | "pacing"
   | "tracker"
   | "timeline"
+  | "campaign-status"
   | "builder"
+  | "settings"
   | "administration";
 
 type SectionDef = {
@@ -126,7 +130,10 @@ function isCampaignActive(campaignId: string, pathname: string): boolean {
   );
 }
 
-function buildSections(nav: SidebarNavData): SectionDef[] {
+function buildSections(
+  nav: SidebarNavData,
+  options?: { showSettings?: boolean }
+): SectionDef[] {
   const firstCampaignHref =
     nav.campaignGroups.find((g) => g.campaigns.length > 0)?.campaigns[0]
       ?.href ?? "/tracker";
@@ -168,6 +175,15 @@ function buildSections(nav: SidebarNavData): SectionDef[] {
       children: [],
     },
     {
+      id: "campaign-status",
+      label: "Campaign Status",
+      href: "/campaign-status",
+      icon: Table2,
+      match: (p) =>
+        p === "/campaign-status" || p.startsWith("/campaign-status/"),
+      children: [],
+    },
+    {
       id: "builder",
       label: "Campaign Builder",
       href: "/campaign-builder",
@@ -177,6 +193,17 @@ function buildSections(nav: SidebarNavData): SectionDef[] {
       children: nav.builder,
     },
   ];
+
+  if (options?.showSettings) {
+    sections.push({
+      id: "settings",
+      label: "Settings",
+      href: "/settings",
+      icon: Settings,
+      match: (p) => p === "/settings" || p.startsWith("/settings/"),
+      children: [],
+    });
+  }
 
   // Future Administration module — render only when nav data is populated.
   if (nav.administration.length > 0) {
@@ -224,6 +251,7 @@ function SidebarNav({
   pendingHref,
   onPendingNavigate,
   onNavigate,
+  showSettings = false,
 }: {
   nav: SidebarNavData;
   pathname: string;
@@ -232,10 +260,14 @@ function SidebarNav({
   pendingHref: string | null;
   onPendingNavigate: (href: string | null) => void;
   onNavigate?: () => void;
+  showSettings?: boolean;
 }) {
   const router = useRouter();
   const shallowNavigate = useShallowQueryNavigate();
-  const sections = useMemo(() => buildSections(nav), [nav]);
+  const sections = useMemo(
+    () => buildSections(nav, { showSettings }),
+    [nav, showSettings]
+  );
 
   const activeSectionId = useMemo(
     () => sections.find((s) => s.match(pathname))?.id ?? null,
@@ -629,6 +661,7 @@ export function AppSidebar({ profile, nav }: Props) {
               pendingHref={pendingHref}
               onPendingNavigate={setPendingHref}
               onNavigate={() => setMobileOpen(false)}
+              showSettings={profile?.role === "admin"}
             />
             <SidebarFooter profile={profile} />
           </aside>
@@ -646,6 +679,7 @@ export function AppSidebar({ profile, nav }: Props) {
           currentHref={currentHref}
           pendingHref={pendingHref}
           onPendingNavigate={setPendingHref}
+          showSettings={profile?.role === "admin"}
         />
         <SidebarFooter profile={profile} />
       </aside>

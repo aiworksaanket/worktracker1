@@ -3,10 +3,7 @@ import "server-only";
 import { cache } from "react";
 
 import { createClient } from "@/lib/supabase/server";
-import {
-  PACING_VIEW_LABELS,
-  PACING_VIEW_SLUGS,
-} from "@/lib/pacing/constants";
+import { listVisiblePacingViews } from "@/lib/pacing/visibility";
 
 export type SidebarSubItemData = {
   label: string;
@@ -65,7 +62,7 @@ export type SidebarNavData = {
 export const loadSidebarNavData = cache(async (): Promise<SidebarNavData> => {
   const supabase = await createClient();
 
-  const [{ data: campaignTypeRows }, { data: allCampaigns }] =
+  const [{ data: campaignTypeRows }, { data: allCampaigns }, visiblePacingViews] =
     await Promise.all([
       supabase
         .from("campaign_types")
@@ -75,6 +72,7 @@ export const loadSidebarNavData = cache(async (): Promise<SidebarNavData> => {
         .from("campaigns")
         .select("id, name, campaign_type, status, start_date, created_at")
         .order("created_at", { ascending: false }),
+      listVisiblePacingViews(supabase),
     ]);
 
   const activeTypeNames = (campaignTypeRows ?? [])
@@ -134,10 +132,10 @@ export const loadSidebarNavData = cache(async (): Promise<SidebarNavData> => {
     })),
   ];
 
-  const pacing: SidebarSubItemData[] = PACING_VIEW_SLUGS.map((slug) => ({
-    label: PACING_VIEW_LABELS[slug] ?? slug,
-    href: `/pacing/${slug}`,
-    key: slug,
+  const pacing: SidebarSubItemData[] = visiblePacingViews.map((view) => ({
+    label: view.label,
+    href: `/pacing/${view.slug}`,
+    key: view.slug,
   }));
 
   const campaignGroups: SidebarCampaignGroup[] = orderedTypeNames.map(

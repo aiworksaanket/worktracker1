@@ -86,17 +86,7 @@ export default async function DashboardPage() {
         .returns<TypeRegionRow[]>(),
     ]);
 
-  const { data: allCampaignTypeRows } = await supabase
-    .from("campaigns")
-    .select("campaign_type");
-  const knownCampaignTypes = [
-    ...new Set((allCampaignTypeRows ?? []).map((c) => c.campaign_type)),
-  ];
-
-  const pacingSummaries = await loadPacingDashboardSummaries(supabase, {
-    activeCampaignTypes: campaigns.map((c) => c.campaign_type),
-    knownCampaignTypes,
-  });
+  const pacingSummaries = await loadPacingDashboardSummaries(supabase);
 
   // Selector order: DB campaign_types order (with ≥1 active campaign), then
   // legacy types present only on campaigns, sorted alphabetically.

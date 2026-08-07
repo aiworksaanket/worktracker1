@@ -51,21 +51,3 @@ export function pacingViewMatchesActiveTypes(
   return false;
 }
 
-/**
- * Dashboard pacing cards are sheet-backed. Only suppress a view when
- * WorkTracker has campaigns for that type and none are dashboard-visible.
- *
- * Sheet-only types (e.g. P&S with no Builder campaign) always show.
- */
-export function shouldShowPacingViewOnDashboard(
-  viewCampaignType: string,
-  activeCampaignTypes: Iterable<string>,
-  knownCampaignTypes: Iterable<string>
-): boolean {
-  const hasKnownMatch = pacingViewMatchesActiveTypes(
-    viewCampaignType,
-    knownCampaignTypes
-  );
-  if (!hasKnownMatch) return true;
-  return pacingViewMatchesActiveTypes(viewCampaignType, activeCampaignTypes);
-}

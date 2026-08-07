@@ -957,8 +957,13 @@ create table if not exists public.pacing_views (
   label         text not null,
   campaign_type text not null,
   active        boolean not null default true,
+  -- UI visibility (Dashboard + Campaign Pacing). Sync ignores this column.
+  show_pacing   boolean not null default true,
   created_at    timestamptz not null default now()
 );
+
+alter table public.pacing_views
+  add column if not exists show_pacing boolean not null default true;
 
 alter table public.pacing_views enable row level security;
 

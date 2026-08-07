@@ -135,6 +135,17 @@ The Approval Pending column is only rendered when the selected tactic is Social.
 
 ---
 
+## Campaign Status
+
+- Projection over `campaign_tracker_items` — **no separate structure or date override tables**.
+- Structure always comes from Campaign Builder generate/copy.
+- Cell colors are derived from `go_live_date` day-of-month (1–12 green, 13–16 yellow, 17–19 orange, 20–31 red, else grey Pending).
+- Editing a cell date sets `status = live` and `go_live_date`; clearing sets `pending` and null date.
+- Region grouping for block titles: PRA combined; PAC and CEN separate leaves; ATL standalone (sheet layout — PAC differs from Timeline combined headings).
+- Excel export must keep the same tabs, grids, colors, and legend for client delivery.
+
+---
+
 ## Campaign Timeline
 
 ### Read-only guarantee
@@ -238,10 +249,18 @@ Counts history events where `new_status = 'live'`, grouped by Eastern Canada day
 
 ## Campaign Pacing
 
+### UI visibility (Settings)
+
+- Column: `pacing_views.show_pacing` (default `true`)
+- Admin toggles in **Settings → Dashboard**
+- When `false`: Dashboard keeps an empty placeholder card (same container count); Campaign Pacing nav/pages hide the view
+- Direct URLs to a hidden view redirect to `/pacing`
+- Sync continues regardless of `show_pacing` (uses `active` only)
+- Do **not** auto-hide views based on Builder campaign Active/Inactive status
+
 ### Scope (Phase 1)
 
-- Single view: **ITTT July** (`pacing_views.slug = 'ittt-july'`)
-- Campaign type: `ITTT`
+- Views: **ITTT July**, **Newcomer July**, **P&S** (`pacing_views`)
 - Four tactic worksheets: Display, Demand Gen, Social, YouTube
 
 ### Import filtering (ITTT July)

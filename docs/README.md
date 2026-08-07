@@ -51,8 +51,10 @@ Internal documentation for developers, operators, and AI assistants.
 | [campaign-builder.md](./campaign-builder.md) | Templates + generate |
 | [tracker.md](./tracker.md) | Status Kanban |
 | [timeline.md](./timeline.md) | Client report generator |
+| [campaign-status.md](./campaign-status.md) | Client status spreadsheet + Excel |
 | [pacing.md](./pacing.md) | Sheets sync + KPIs |
 | [dashboard.md](./dashboard.md) | Progress dashboard |
+| [settings.md](./settings.md) | Admin Settings (Show Pacing) |
 | [business-rules.md](./business-rules.md) | Rules you must not break |
 | [glossary.md](./glossary.md) | Domain terms |
 

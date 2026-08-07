@@ -137,17 +137,19 @@ export function DashboardClient({
                 />
               </div>
 
-              <div className="flex min-h-0 flex-1 flex-col gap-2.5 md:gap-3">
-                <SectionLabel>Campaign Pacing</SectionLabel>
-                <div className={DASHBOARD_ROW}>
-                  {pacingSummaries.map((summary) => (
-                    <CampaignPacingCard
-                      key={summary.viewSlug}
-                      summary={summary}
-                    />
-                  ))}
+              {pacingSummaries.length > 0 ? (
+                <div className="flex min-h-0 flex-1 flex-col gap-2.5 md:gap-3">
+                  <SectionLabel>Campaign Pacing</SectionLabel>
+                  <div className={DASHBOARD_ROW}>
+                    {pacingSummaries.map((summary) => (
+                      <CampaignPacingCard
+                        key={summary.viewSlug}
+                        summary={summary}
+                      />
+                    ))}
+                  </div>
                 </div>
-              </div>
+              ) : null}
             </div>
           ) : (
             <>
@@ -472,6 +474,22 @@ function PacingStatCell({
 }
 
 function CampaignPacingCard({ summary }: { summary: PacingDashboardCardData }) {
+  // Settings OFF: keep the same card slot so Dashboard layout does not reflow.
+  if (!summary.showPacing) {
+    return (
+      <section className={cn(DASHBOARD_CELL_PACING, DASHBOARD_CARD)}>
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-4 text-center">
+          <p className="text-sm font-medium text-muted-foreground">
+            No pacing view selected
+          </p>
+          <p className="mt-1 max-w-[16rem] text-xs text-muted-foreground/80">
+            Turn on Show Pacing in Settings → Dashboard.
+          </p>
+        </div>
+      </section>
+    );
+  }
+
   const total =
     summary.underCount + summary.onCount + summary.overCount;
   const pacingBucketPct = (count: number) => (total > 0 ? (count / total) * 100 : 0);
