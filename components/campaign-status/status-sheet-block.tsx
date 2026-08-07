@@ -1,30 +1,19 @@
 "use client";
 
-import { useState } from "react";
-
 import { CAMPAIGN_STATUS_CELL_CLASS } from "@/lib/campaign-status";
 import type { CampaignStatusBlock, CampaignStatusCell } from "@/lib/campaign-status";
 import { cn } from "@/lib/utils";
 
 type Props = {
   block: CampaignStatusBlock;
-  readOnly: boolean;
-  onCellCommit: (
-    cell: CampaignStatusCell,
-    date: string | null
-  ) => Promise<void>;
   className?: string;
 };
 
 /**
  * One Language × Nameplate grid styled like the client Google Sheet block.
+ * Read-only — dates are edited in Tracker only.
  */
-export function CampaignStatusSheetBlock({
-  block,
-  readOnly,
-  onCellCommit,
-  className,
-}: Props) {
+export function CampaignStatusSheetBlock({ block, className }: Props) {
   if (block.nameplateColumns.length === 0 || block.languageRows.length === 0) {
     return null;
   }
@@ -70,11 +59,7 @@ export function CampaignStatusSheetBlock({
                       className="border border-black/80 p-0 text-center"
                     >
                       {cell ? (
-                        <StatusCellButton
-                          cell={cell}
-                          readOnly={readOnly || cell.itemIds.length === 0}
-                          onCommit={onCellCommit}
-                        />
+                        <StatusCell cell={cell} />
                       ) : (
                         <span className="block px-2 py-1.5 text-xs text-muted-foreground">
                           —
@@ -92,66 +77,16 @@ export function CampaignStatusSheetBlock({
   );
 }
 
-function StatusCellButton({
-  cell,
-  readOnly,
-  onCommit,
-}: {
-  cell: CampaignStatusCell;
-  readOnly: boolean;
-  onCommit: (cell: CampaignStatusCell, date: string | null) => Promise<void>;
-}) {
-  const [busy, setBusy] = useState(false);
-
-  async function handleChange(value: string) {
-    setBusy(true);
-    try {
-      await onCommit(cell, value ? value : null);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // Invisible date input receives the click directly (valid user gesture).
-  // Avoid input.showPicker() from a wrapper button — browsers throw NotAllowedError.
+function StatusCell({ cell }: { cell: CampaignStatusCell }) {
   return (
-    <label
+    <span
       className={cn(
-        "relative flex w-full min-w-[4.5rem] items-center justify-center px-2 py-1.5 text-xs font-semibold tabular-nums transition-opacity",
-        CAMPAIGN_STATUS_CELL_CLASS[cell.colorBand],
-        !readOnly && !busy && "cursor-pointer hover:opacity-90",
-        (readOnly || busy) && "cursor-default",
-        busy && "opacity-60"
+        "flex w-full min-w-[4.5rem] cursor-default items-center justify-center px-2 py-1.5 text-xs font-semibold tabular-nums",
+        CAMPAIGN_STATUS_CELL_CLASS[cell.colorBand]
       )}
-      title={
-        readOnly
-          ? cell.display
-          : "Click to set live date · Shift+click to mark Pending"
-      }
-      onClick={(e) => {
-        if (readOnly || busy) {
-          e.preventDefault();
-          return;
-        }
-        if (e.shiftKey) {
-          e.preventDefault();
-          void handleChange("");
-        }
-      }}
+      title={cell.display}
     >
-      <span className="pointer-events-none">{cell.display}</span>
-      {!readOnly ? (
-        <input
-          type="date"
-          className="absolute inset-0 cursor-pointer opacity-0"
-          disabled={busy}
-          value={cell.goLiveDate ?? ""}
-          onChange={(e) => {
-            void handleChange(e.target.value);
-          }}
-          aria-label="Set live date"
-        />
-      ) : null}
-    </label>
+      {cell.display}
+    </span>
   );
 }

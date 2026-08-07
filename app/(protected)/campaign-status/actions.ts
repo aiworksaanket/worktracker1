@@ -1,7 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-
 import { requireUser } from "@/lib/auth";
 import {
   buildCampaignStatusSheet,
@@ -17,11 +15,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { stripAudience } from "@/lib/timeline";
 import { DEFAULT_VARIANT } from "@/lib/variants";
-import {
-  requireGoLiveDate,
-  requireTrackerItemStatus,
-} from "@/lib/validation/domain";
-import { requireUuid, requireUuidList } from "@/lib/validation/primitives";
+import { requireUuid } from "@/lib/validation/primitives";
 import type { CampaignStatus } from "@/types/database";
 
 type StructureRow = {
@@ -29,7 +23,7 @@ type StructureRow = {
   region_name: string;
   tactic_id: string;
   variant: string | null;
-  tactics: { name: string } | null;
+  tactics: { name: string } | { name: string }[] | null;
 };
 
 type ItemRow = {
@@ -37,9 +31,17 @@ type ItemRow = {
   campaign_structure_id: string;
   status: string;
   go_live_date: string | null;
-  nameplates: { name: string } | null;
-  languages: { code: string } | null;
+  nameplate_id: string;
+  language_id: string;
 };
+
+function relationName(
+  value: { name: string } | { name: string }[] | null | undefined
+): string | null {
+  if (!value) return null;
+  if (Array.isArray(value)) return value[0]?.name ?? null;
+  return value.name ?? null;
+}
 
 export type LoadCampaignStatusResult =
   | { ok: true; sheet: CampaignStatusSheet }
@@ -113,7 +115,7 @@ export async function loadCampaignStatusSheet(
       supabase
         .from("campaign_tracker_items")
         .select(
-          "id, campaign_structure_id, status, go_live_date, nameplates(name), languages(code)"
+          "id, campaign_structure_id, status, go_live_date, nameplate_id, language_id"
         )
         .eq("campaign_id", id.value)
         .in("campaign_structure_id", structureIds)
@@ -140,25 +142,50 @@ export async function loadCampaignStatusSheet(
       );
     }
 
+    // Resolve names by id (same pattern as Tracker) so cells keep real itemIds
+    // even when PostgREST nested embeds are unavailable.
     const nameplateIds = [
-      ...new Set((structureNameplates ?? []).map((r) => r.nameplate_id)),
+      ...new Set([
+        ...(structureNameplates ?? []).map((r) => r.nameplate_id),
+        ...(rawItems ?? []).map((r) => r.nameplate_id),
+      ]),
     ];
+    const languageIds = [
+      ...new Set((rawItems ?? []).map((r) => r.language_id)),
+    ];
+
     const nameplateNameById = new Map<string, string>();
-    if (nameplateIds.length > 0) {
-      const { data: npRows, error: npNameErr } = await supabase
-        .from("nameplates")
-        .select("id, name")
-        .in("id", nameplateIds);
-      if (npNameErr) {
-        return failFromDb(
-          npNameErr,
-          { action: "loadCampaignStatusSheet", campaignId: id.value },
-          "Failed to load nameplates."
-        );
-      }
-      for (const np of npRows ?? []) {
-        nameplateNameById.set(np.id, stripAudience(np.name));
-      }
+    const languageCodeById = new Map<string, string>();
+
+    const [npLookup, langLookup] = await Promise.all([
+      nameplateIds.length > 0
+        ? supabase.from("nameplates").select("id, name").in("id", nameplateIds)
+        : Promise.resolve({ data: [] as { id: string; name: string }[], error: null }),
+      languageIds.length > 0
+        ? supabase.from("languages").select("id, code").in("id", languageIds)
+        : Promise.resolve({ data: [] as { id: string; code: string }[], error: null }),
+    ]);
+
+    if (npLookup.error) {
+      return failFromDb(
+        npLookup.error,
+        { action: "loadCampaignStatusSheet", campaignId: id.value },
+        "Failed to load nameplates."
+      );
+    }
+    if (langLookup.error) {
+      return failFromDb(
+        langLookup.error,
+        { action: "loadCampaignStatusSheet", campaignId: id.value },
+        "Failed to load languages."
+      );
+    }
+
+    for (const np of npLookup.data ?? []) {
+      nameplateNameById.set(np.id, stripAudience(np.name));
+    }
+    for (const lang of langLookup.data ?? []) {
+      languageCodeById.set(lang.id, lang.code);
     }
 
     const nameplateOrderByStructure = new Map<string, string[]>();
@@ -192,7 +219,7 @@ export async function loadCampaignStatusSheet(
         id: s.id,
         region_name: s.region_name,
         tactic_id: s.tactic_id,
-        tacticName: s.tactics?.name ?? s.tactic_id,
+        tacticName: relationName(s.tactics) ?? s.tactic_id,
         variant: s.variant ?? DEFAULT_VARIANT,
       })),
       items: (rawItems ?? []).map((it) => ({
@@ -202,8 +229,8 @@ export async function loadCampaignStatusSheet(
           ? it.status
           : "pending") as "pending" | "approval_pending" | "live",
         go_live_date: it.go_live_date,
-        nameplateName: it.nameplates?.name ?? "—",
-        languageCode: it.languages?.code ?? "—",
+        nameplateName: nameplateNameById.get(it.nameplate_id) ?? "—",
+        languageCode: languageCodeById.get(it.language_id) ?? "—",
       })),
       regionParents,
       nameplateOrderByStructure,
@@ -220,111 +247,18 @@ export async function loadCampaignStatusSheet(
 }
 
 /**
- * Set or clear a Campaign Status cell date.
- * - date provided → status=live + go_live_date
- * - date null → status=pending + clear go_live_date
+ * Cell edits are disabled on Campaign Status — change dates in Tracker.
+ * Kept as a rejected stub so any stale client call fails safely.
  */
 export async function updateCampaignStatusCell(
-  campaignId: string,
-  itemIds: string[],
-  date: string | null
+  _campaignId: string,
+  _itemIds: string[],
+  _date: string | null
 ): Promise<ActionResult> {
-  try {
-    await requireUser();
-
-    const campaignIdResult = requireUuid(campaignId, "campaign");
-    if (!campaignIdResult.ok) {
-      return { ok: false, error: campaignIdResult.error };
-    }
-
-    const ids = requireUuidList(itemIds, "tracker item");
-    if (!ids.ok) return { ok: false, error: ids.error };
-    if (ids.value.length === 0) {
-      return { ok: false, error: "No items selected." };
-    }
-    if (ids.value.length > 500) {
-      return { ok: false, error: "Too many items selected." };
-    }
-
-    let goLiveDate: string | null = null;
-    if (date !== null) {
-      const dateResult = requireGoLiveDate(date);
-      if (!dateResult.ok) return { ok: false, error: dateResult.error };
-      goLiveDate = dateResult.value;
-    }
-
-    const nextStatus = requireTrackerItemStatus(goLiveDate ? "live" : "pending");
-    if (!nextStatus.ok) return { ok: false, error: nextStatus.error };
-
-    const supabase = await createClient();
-    const { data: campaign, error: campaignError } = await supabase
-      .from("campaigns")
-      .select("id, status")
-      .eq("id", campaignIdResult.value)
-      .maybeSingle();
-
-    if (campaignError || !campaign) {
-      return { ok: false, error: "Campaign not found." };
-    }
-    if (isCampaignTrackerReadOnly(campaign.status)) {
-      return { ok: false, error: "Archived campaigns are read-only." };
-    }
-
-    const { data: owned, error: ownedError } = await supabase
-      .from("campaign_tracker_items")
-      .select("id")
-      .eq("campaign_id", campaignIdResult.value)
-      .in("id", ids.value);
-
-    if (ownedError) {
-      return failFromDb(
-        ownedError,
-        {
-          action: "updateCampaignStatusCell",
-          campaignId: campaignIdResult.value,
-        },
-        "Failed to verify tracker items."
-      );
-    }
-    if ((owned ?? []).length !== ids.value.length) {
-      return {
-        ok: false,
-        error: "One or more items do not belong to this campaign.",
-      };
-    }
-
-    const { error } = await supabase
-      .from("campaign_tracker_items")
-      .update({
-        status: nextStatus.value,
-        go_live_date: goLiveDate,
-      })
-      .eq("campaign_id", campaignIdResult.value)
-      .in("id", ids.value);
-
-    if (error) {
-      return failFromDb(
-        error,
-        {
-          action: "updateCampaignStatusCell",
-          campaignId: campaignIdResult.value,
-        },
-        "Failed to update campaign status cell."
-      );
-    }
-
-    revalidatePath("/campaign-status");
-    revalidatePath(`/campaigns/${campaignIdResult.value}`);
-    revalidatePath(`/campaigns/${campaignIdResult.value}/tracker`);
-    revalidatePath("/dashboard");
-    revalidatePath("/timeline");
-    return { ok: true };
-  } catch (error) {
-    return toCaughtActionFailure(error, {
-      action: "updateCampaignStatusCell",
-      campaignId,
-    });
-  }
+  return {
+    ok: false,
+    error: "Campaign Status is read-only. Change dates in Tracker.",
+  };
 }
 
 export type ExportCampaignStatusResult =

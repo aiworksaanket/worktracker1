@@ -140,7 +140,7 @@ The Approval Pending column is only rendered when the selected tactic is Social.
 - Projection over `campaign_tracker_items` — **no separate structure or date override tables**.
 - Structure always comes from Campaign Builder generate/copy.
 - Cell colors are derived from `go_live_date` day-of-month (1–12 green, 13–16 yellow, 17–19 orange, 20–31 red, else grey Pending).
-- Editing a cell date sets `status = live` and `go_live_date`; clearing sets `pending` and null date.
+- Campaign Status is **read-only** — dates/status are changed only in Tracker.
 - Region grouping for block titles: PRA combined; PAC and CEN separate leaves; ATL standalone (sheet layout — PAC differs from Timeline combined headings).
 - Excel export must keep the same tabs, grids, colors, and legend for client delivery.
 

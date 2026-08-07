@@ -7,7 +7,6 @@ import { toast } from "sonner";
 import {
   exportCampaignStatusExcel,
   loadCampaignStatusSheet,
-  updateCampaignStatusCell,
 } from "@/app/(protected)/campaign-status/actions";
 import { CampaignStatusLegend } from "@/components/campaign-status/status-legend";
 import { CampaignStatusSheetBlock } from "@/components/campaign-status/status-sheet-block";
@@ -24,7 +23,6 @@ import {
 } from "@/components/ui/select";
 import {
   groupStatusBlocksIntoLayoutRows,
-  type CampaignStatusCell,
   type CampaignStatusSheet,
 } from "@/lib/campaign-status";
 
@@ -42,7 +40,8 @@ type Props = {
 };
 
 /**
- * Campaign Status workspace — Tracker projection as client spreadsheet grids.
+ * Campaign Status workspace — read-only Tracker projection as client grids.
+ * Dates/status are edited in Tracker only.
  */
 export function CampaignStatusWorkspace({
   campaigns,
@@ -97,24 +96,6 @@ export function CampaignStatusWorkspace({
     [activeTab]
   );
 
-  async function handleCellCommit(
-    cell: CampaignStatusCell,
-    date: string | null
-  ) {
-    if (!sheet || cell.itemIds.length === 0) return;
-    const result = await updateCampaignStatusCell(
-      sheet.campaignId,
-      cell.itemIds,
-      date
-    );
-    if (!result.ok) {
-      toast.error(result.error);
-      return;
-    }
-    toast.success(date ? "Live date updated" : "Marked Pending");
-    reload(sheet.campaignId);
-  }
-
   function handleExport() {
     if (!campaignId) return;
     startExport(async () => {
@@ -149,7 +130,7 @@ export function CampaignStatusWorkspace({
     <div className="min-h-screen bg-background">
       <PageHeader
         title="Campaign Status"
-        description="Client status sheet powered by Tracker live dates."
+        description="Read-only client status sheet. Change dates in Tracker."
         actions={
           <Button
             type="button"
@@ -254,8 +235,6 @@ export function CampaignStatusWorkspace({
                       <CampaignStatusSheetBlock
                         key={block.id}
                         block={block}
-                        readOnly={sheet.readOnly}
-                        onCellCommit={handleCellCommit}
                         className="w-max max-w-none shrink-0"
                       />
                     ))}

@@ -1,6 +1,5 @@
 import { colorBandForGoLiveDate } from "@/lib/campaign-status/colors";
 import type { CampaignStatusCell } from "@/lib/campaign-status/types";
-import { DEFAULT_VARIANT } from "@/lib/variants";
 
 const MONTH_SHORT = [
   "Jan",
@@ -43,16 +42,14 @@ export function buildCampaignStatusCell(
 }
 
 /** Tactic label used after the region prefix in block titles. */
-export function tacticTitleSegment(tacticName: string, variant: string): string {
+export function tacticTitleSegment(tacticName: string, _variant?: string): string {
   switch (tacticName) {
     case "Display":
       return "Display";
     case "Demand Gen":
       return "Demand Gen";
     case "Social":
-      if (variant && variant !== DEFAULT_VARIANT) {
-        return `Social ${variant}`;
-      }
+      // Never append variant (Animated / Video / etc.) — title stays "Social".
       return "Social";
     case "YouTube":
       return "Youtube";

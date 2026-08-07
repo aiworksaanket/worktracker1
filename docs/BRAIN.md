@@ -16,7 +16,7 @@ It helps the team:
 1. Build campaign structures (regions × tactics × variants × languages × nameplates)
 2. Track which ads are pending / approval-pending / live
 3. Generate client-facing Timeline reports
-4. Maintain Campaign Status sheets (client spreadsheet / Excel) from Tracker dates
+4. View/export Campaign Status sheets (read-only client spreadsheet from Tracker dates)
 5. See Dashboard progress
 6. Sync budget pacing from Google Sheets
 
@@ -105,7 +105,7 @@ flowchart TD
 | `app/(protected)/campaign-types/actions.ts` | `requireAdmin` | CRUD types + `saveCampaignTypeTemplate` |
 | `app/(protected)/tracker/actions.ts` | `requireUser` / `requireAdmin` for campaign status | `updateTrackerItemStatuses`, `updateTrackerGoLiveDates`, `updateCampaignStatus` |
 | `app/(protected)/timeline/actions.ts` | authenticated session | `generateTimeline` (read-only) |
-| `app/(protected)/campaign-status/actions.ts` | `requireUser` | `loadCampaignStatusSheet`, `updateCampaignStatusCell`, `exportCampaignStatusExcel` |
+| `app/(protected)/campaign-status/actions.ts` | `requireUser` | `loadCampaignStatusSheet`, `exportCampaignStatusExcel` (read-only; no cell edits) |
 | `app/(protected)/settings/actions.ts` | `requireAdmin` | `setPacingViewShowPacing` |
 | `app/(protected)/pacing/actions.ts` | `requireUser` for sync; `requireAdmin` for connection validate | `syncPacingView`, overview/detail loaders |
 
@@ -200,7 +200,7 @@ Builder UI → `generateCampaignStructures` → upsert structures → sync child
 Drag in UI accumulates in-memory across region/tactic/campaign switches → Save confirmation summary → `updateTrackerItemStatuses` (sets/clears `go_live_date` when entering/leaving live). Leaving Tracker (not in-module navigation) warns about unsaved changes.
 
 ### Campaign Status
-Select campaign → sheet pivots Tracker items into Language × Nameplate grids (tactic tabs). Cell date edit → `updateCampaignStatusCell` (live + date, or pending). Export Excel → ExcelJS workbook for clients. No duplicate structure tables — see [campaign-status.md](./campaign-status.md).
+Select campaign → sheet pivots Tracker items into Language × Nameplate grids (tactic tabs). **Read-only** — change dates/status in Tracker. Export Excel → ExcelJS workbook for clients. No duplicate structure tables — see [campaign-status.md](./campaign-status.md).
 
 ### Timeline
 Pick filters → `generateTimeline` → builds report in memory from **current live** items + go-live dates (not a mutation).
