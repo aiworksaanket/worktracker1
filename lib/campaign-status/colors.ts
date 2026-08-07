@@ -45,26 +45,27 @@ export const CAMPAIGN_STATUS_EXCEL_FILL: Record<CampaignStatusColorBand, string>
 export const CAMPAIGN_STATUS_HEADER_FILL = "FF8B0000";
 export const CAMPAIGN_STATUS_COLUMN_HEADER_FILL = "FF1A1A1A";
 
+/** Matches client Google Sheet legend copy (vertical table). */
 export const CAMPAIGN_STATUS_LEGEND: CampaignStatusLegendItem[] = [
   {
     band: "green",
     label: "Green",
-    description: "Live between 1–12",
+    description: "Live between 1 - 12",
   },
   {
     band: "yellow",
     label: "Yellow",
-    description: "Live between 13–16",
+    description: "Live between 13 - 16",
   },
   {
     band: "orange",
     label: "Orange",
-    description: "Live between 17–19",
+    description: "Live between 17 - 19",
   },
   {
     band: "red",
     label: "Red",
-    description: "Live between 20–31",
+    description: "Live between 20 - 31",
   },
   {
     band: "pending",
@@ -72,3 +73,6 @@ export const CAMPAIGN_STATUS_LEGEND: CampaignStatusLegendItem[] = [
     description: "Pending",
   },
 ];
+
+/** Mint header fill for the Legend title row (client sheet). */
+export const CAMPAIGN_STATUS_LEGEND_HEADER_FILL = "FFC6EFCE";

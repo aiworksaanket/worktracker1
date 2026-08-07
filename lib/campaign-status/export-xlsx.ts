@@ -5,6 +5,7 @@ import {
   CAMPAIGN_STATUS_EXCEL_FILL,
   CAMPAIGN_STATUS_HEADER_FILL,
   CAMPAIGN_STATUS_LEGEND,
+  CAMPAIGN_STATUS_LEGEND_HEADER_FILL,
 } from "@/lib/campaign-status/colors";
 import { groupStatusBlocksIntoLayoutRows } from "@/lib/campaign-status/layout-rows";
 import type {
@@ -16,6 +17,8 @@ import type {
 const BLOCK_GAP_COLS = 1;
 /** Blank rows between horizontal layout bands (CEN / PAC / PRA+ATL). */
 const LAYOUT_ROW_GAP = 2;
+/** Extra blank rows after the legend before the first tables. */
+const LEGEND_TO_TABLES_GAP = 3;
 
 function safeSheetName(label: string, used: Set<string>): string {
   let base = label.replace(/[\\/?*[\]:]/g, " ").trim().slice(0, 31);
@@ -51,7 +54,7 @@ export async function buildCampaignStatusWorkbook(
     });
 
     let row = writeLegend(ws, 1);
-    row += 1; // spacer under legend
+    row += LEGEND_TO_TABLES_GAP;
 
     const layoutRows = groupStatusBlocksIntoLayoutRows(tab.blocks);
     let maxCol = 2;
@@ -89,37 +92,57 @@ export async function buildCampaignStatusWorkbook(
   return Buffer.from(buffer);
 }
 
-/** Legend row matching the platform (above the grids). */
+/**
+ * Vertical spreadsheet legend (matches client Google Sheet):
+ * mint "Legend" header spanning 2 cols, then one color + label per row.
+ */
 function writeLegend(ws: ExcelJS.Worksheet, startRow: number): number {
+  ws.mergeCells(startRow, 1, startRow, 2);
   const title = ws.getCell(startRow, 1);
   title.value = "Legend";
-  title.font = { bold: true, size: 11 };
-  ws.getRow(startRow).height = 18;
+  title.font = { bold: true, size: 11, color: { argb: "FF000000" } };
+  title.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: CAMPAIGN_STATUS_LEGEND_HEADER_FILL },
+  };
+  title.alignment = { vertical: "middle", horizontal: "center" };
+  for (let c = 1; c <= 2; c++) {
+    const cell = ws.getCell(startRow, c);
+    cell.border = thinBorder();
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: CAMPAIGN_STATUS_LEGEND_HEADER_FILL },
+    };
+  }
+  ws.getRow(startRow).height = 20;
 
-  const legendRow = startRow + 1;
-  let col = 1;
+  let row = startRow + 1;
   for (const item of CAMPAIGN_STATUS_LEGEND) {
-    const swatch = ws.getCell(legendRow, col);
-    swatch.value = item.label;
+    const swatch = ws.getCell(row, 1);
+    swatch.value = "";
     swatch.fill = {
       type: "pattern",
       pattern: "solid",
       fgColor: { argb: CAMPAIGN_STATUS_EXCEL_FILL[item.band] },
     };
     swatch.border = thinBorder();
-    swatch.alignment = { horizontal: "center", vertical: "middle" };
-    swatch.font = { bold: true, size: 10 };
 
-    const desc = ws.getCell(legendRow, col + 1);
+    const desc = ws.getCell(row, 2);
     desc.value = item.description;
-    desc.font = { size: 10, color: { argb: "FF555555" } };
+    desc.font = { bold: true, size: 10, color: { argb: "FF000000" } };
     desc.alignment = { vertical: "middle", horizontal: "left" };
+    desc.border = thinBorder();
 
-    col += 3; // swatch + description + gap
+    ws.getRow(row).height = 18;
+    row += 1;
   }
-  ws.getRow(legendRow).height = 20;
 
-  return legendRow; // last used row
+  ws.getColumn(1).width = 8;
+  ws.getColumn(2).width = 22;
+
+  return row - 1; // last used row
 }
 
 /**

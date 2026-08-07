@@ -1,7 +1,7 @@
 import { CAMPAIGN_STATUS_CELL_CLASS, CAMPAIGN_STATUS_LEGEND } from "@/lib/campaign-status";
 import { cn } from "@/lib/utils";
 
-/** Color legend matching the client Google Sheet. */
+/** Color legend on the Campaign Status page (horizontal chips). */
 export function CampaignStatusLegend({ className }: { className?: string }) {
   return (
     <div

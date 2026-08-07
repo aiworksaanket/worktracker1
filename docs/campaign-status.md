@@ -89,6 +89,6 @@ Colors are computed in UI/export — never stored.
 
 **Export Excel** builds a multi-sheet `.xlsx` (ExcelJS) matching the platform layout:
 
-1. Legend at the top of each tactic sheet  
+1. Vertical spreadsheet Legend (mint header + one color row each), then blank rows — page UI keeps the horizontal legend  
 2. Blocks in the same horizontal bands as the UI (CEN side-by-side, then PAC, then PRA + ATL)  
 3. Same titles, grids, fills, and borders

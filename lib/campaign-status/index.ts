@@ -7,6 +7,7 @@ export type {
 export {
   CAMPAIGN_STATUS_CELL_CLASS,
   CAMPAIGN_STATUS_LEGEND,
+  CAMPAIGN_STATUS_LEGEND_HEADER_FILL,
   colorBandForDay,
   colorBandForGoLiveDate,
 } from "@/lib/campaign-status/colors";
