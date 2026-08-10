@@ -167,6 +167,8 @@ create table if not exists public.campaigns (
   start_date date,
   end_date date,
   status public.campaign_status not null default 'active',
+  include_evergreen boolean not null default false,
+  include_tactic_summary boolean not null default false,
   -- Self-reference for the future "copy campaign" feature (not built yet).
   copied_from_campaign_id uuid references public.campaigns (id) on delete set null,
   created_at timestamptz not null default now()

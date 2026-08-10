@@ -92,7 +92,7 @@ flowchart TD
 | Campaign Builder | `/campaign-builder`, `/campaign-builder/[campaignId]` | Templates + generate |
 | Campaign Types | `/campaign-types`, `/campaign-types/[id]` | Type library / template editor |
 | Nameplates | `/campaign-builder/nameplates` | Global nameplate library |
-| Settings | `/settings` | Admin config — Phase 1: Dashboard Show Pacing per `pacing_views` |
+| Settings | `/settings` | Admin config hub — subsections per product area |
 | Home | `/` | Redirects into app shell / dashboard |
 
 ---
@@ -106,7 +106,7 @@ flowchart TD
 | `app/(protected)/tracker/actions.ts` | `requireUser` / `requireAdmin` for campaign status | `updateTrackerItemStatuses`, `updateTrackerGoLiveDates`, `updateCampaignStatus` |
 | `app/(protected)/timeline/actions.ts` | authenticated session | `generateTimeline` (read-only) |
 | `app/(protected)/campaign-status/actions.ts` | `requireUser` | `loadCampaignStatusSheet`, `exportCampaignStatusExcel` (read-only; no cell edits) |
-| `app/(protected)/settings/actions.ts` | `requireAdmin` | `setPacingViewShowPacing` |
+| `app/(protected)/settings/actions.ts` | `requireAdmin` | `setPacingViewLabel`, `setPacingViewShowPacing`, `setCampaignIncludeTacticSummary`, `setCampaignIncludeEvergreen` |
 | `app/(protected)/pacing/actions.ts` | `requireUser` for sync; `requireAdmin` for connection validate | `syncPacingView`, overview/detail loaders |
 
 ---
@@ -203,13 +203,13 @@ Drag in UI accumulates in-memory across region/tactic/campaign switches → Save
 Select campaign → sheet pivots Tracker items into Language × Nameplate grids (tactic tabs). **Read-only** — change dates/status in Tracker. Export Excel → ExcelJS workbook for clients. No duplicate structure tables — see [campaign-status.md](./campaign-status.md).
 
 ### Timeline
-Pick filters → `generateTimeline` → builds report in memory from **current live** items + go-live dates (not a mutation).
+Pick filters → `generateTimeline` → builds report in memory from **current live** items + go-live dates (not a mutation). Optional **Tactic Summary**, **Trafficking Status**, and **Evergreen** when enabled per campaign in Settings — order Summary → Trafficking → Evergreen → normal tactics. Default templates from campaign month, editable in preview, never written to Tracker.
 
 ### Pacing sync
 Any authenticated user → `syncPacingView` when live sync enabled → reads Sheets → upserts pacing tables.
 
-### Settings (Dashboard Show Pacing)
-Admin toggles `pacing_views.show_pacing`. Dashboard cards and Campaign Pacing nav/pages read only views with `show_pacing = true`. Sync ignores the flag. See [settings.md](./settings.md).
+### Settings
+Admin hub at `/settings` with subsections (Campaign Pacing, Campaign Timeline, …). Campaign Pacing: edit `pacing_views.label` and toggle `show_pacing`. Campaign Timeline: toggle `campaigns.include_tactic_summary` and `campaigns.include_evergreen` per campaign (by campaign ID). See [settings.md](./settings.md).
 
 ---
 

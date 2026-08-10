@@ -152,6 +152,29 @@ The Approval Pending column is only rendered when the selected tactic is Social.
 
 `generateTimeline()` reads data only. It never mutates any table. The in-UI editor modifies an in-memory report.
 
+### Tactic Summary (Settings → Campaign Timeline)
+
+- Stored flag: `campaigns.include_tactic_summary` per campaign ID (default OFF).
+- When ON at **Generate** time for an **explicitly selected campaign**, server prepends a Tactic Summary **tactic** first in `TimelineReport.tactics` and sets `TimelineReport.traffickingStatus` (separate block — not a tactic or region).
+- Templates by `campaigns.campaign_type`: **ITTT** (7 tactic lines) or **Newcomer** (4 tactic lines). Unsupported types → no section generated.
+- Month/year/first-day/weekday on the Evergreen Display Banners line use campaign dates (same resolver as Evergreen).
+- **Trafficking Status** lives on `TimelineReport.traffickingStatus` — editable free-form text only. Not a `TacticReport`, not a region block. No Google Sheet URL generation, storage, or validation. Users paste links manually after generation.
+- Validation skips the entire Tactic Summary tactic (blank tactic lines must not trigger date/weekday warnings). Trafficking Status is never validated.
+- If nothing is live, optional prepended sections (Summary and/or Evergreen) still return a report.
+- New campaigns default OFF; copy-from does **not** copy the setting.
+
+### Evergreen (Settings → Campaign Timeline)
+
+- Stored flag: `campaigns.include_evergreen` per campaign ID (default OFF).
+- When ON at **Generate** time for an **explicitly selected campaign**, server prepends an Evergreen **tactic** after Trafficking Status (when Summary ON) or first (when Summary OFF).
+- If nothing is live for that campaign, Evergreen-only report is returned (no error).
+- Not generated for type-wide / multi-campaign generates (no `campaignId`, or multiple campaigns in scope).
+- Month/year for “Live from {Month} 1 ({Weekday})” uses campaign `start_date` / `end_date` first; campaign name is fallback only.
+- **Evergreen region template** is selected from the campaign type template in `campaign_type_regions`: types **without ATL** (e.g. Newcomer / `NEWCOMER JUNE`) get 5 Evergreen rows; types **with ATL** get 6. Uses `campaigns.campaign_type`, never campaign name.
+- User edits Evergreen in the Timeline preview — no DB persistence for generated content.
+- New campaigns default OFF; copy-from does **not** copy the Evergreen setting.
+- Regenerating replaces the whole report (no duplicate Evergreen sections).
+
 ### Event source
 
 Timeline reads `campaign_tracker_history` where `new_status = 'live'`, filtered by campaign scope and optional date range.
@@ -252,7 +275,8 @@ Counts history events where `new_status = 'live'`, grouped by Eastern Canada day
 ### UI visibility (Settings)
 
 - Column: `pacing_views.show_pacing` (default `true`)
-- Admin toggles in **Settings → Dashboard**
+- Display name: `pacing_views.label` — editable in **Settings → Campaign Pacing**
+- Admin toggles in **Settings → Campaign Pacing**
 - When `false`: Dashboard keeps an empty placeholder card (same container count); Campaign Pacing nav/pages hide the view
 - Direct URLs to a hidden view redirect to `/pacing`
 - Sync continues regardless of `show_pacing` (uses `active` only)

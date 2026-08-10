@@ -27,6 +27,7 @@
 
 import { CAMPAIGN_TZ, formatDate, isAllLangLanguages } from "./timeline";
 import type { TimelineReport } from "./timeline";
+import { isTacticSummaryTitle } from "@/lib/timeline/tactic-summary-template";
 
 /** Rows merged by went-live date embed "Nameplate (langs)" segments in nameplates. */
 function isDateGroupedRow(row: { nameplates: string; languages: string }): boolean {
@@ -185,6 +186,8 @@ function extractDateFromLabel(label: string): string | null {
   if (!label.trim()) return null;
   const flb = label.match(/Fully\s+Live\s+by\s+(.+)/i);
   if (flb) return flb[1].trim();
+  const liveFrom = label.match(/Live\s+from\s+(.+)/i);
+  if (liveFrom) return liveFrom[1].trim();
   const onwards = label.match(/^(.+?)\s+onwards\b/i);
   if (onwards) return onwards[1].trim();
   return label.trim();
@@ -335,6 +338,8 @@ export function validateReport(
 
   for (let ti = 0; ti < report.tactics.length; ti++) {
     const tactic = report.tactics[ti];
+    if (isTacticSummaryTitle(tactic.title)) continue;
+
     const tacticLabel = extractTacticLabel(tactic.title);
 
     for (let ri = 0; ri < tactic.regions.length; ri++) {

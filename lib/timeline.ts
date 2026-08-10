@@ -180,8 +180,19 @@ export type TacticReport = {
   regions: ReportRegionBlock[];
 };
 
+/** Editable free-form link/text block — not a tactic or region. */
+export type TraffickingStatusBlock = {
+  id: string;
+  /** Display label, e.g. "Trafficking Status". */
+  label: string;
+  /** Editable body (default campaign text; user may paste sheet links). */
+  text: string;
+};
+
 export type TimelineReport = {
   generatedAt: string;
+  /** Present when Tactic Summary is enabled — rendered between Summary and Evergreen. */
+  traffickingStatus?: TraffickingStatusBlock | null;
   tactics: TacticReport[];
 };
 

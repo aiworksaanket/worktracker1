@@ -3,8 +3,14 @@
 import { unstable_noStore as noStore } from "next/cache";
 
 import { failFromDb, toCaughtActionFailure } from "@/lib/errors/action-result";
-import { createClient } from "@/lib/supabase/server";
 import { goLiveDateToIso } from "@/lib/go-live-date";
+import { createClient } from "@/lib/supabase/server";
+import { buildEvergreenReport } from "@/lib/timeline/evergreen-generator";
+import { resolveEvergreenRegionLabels } from "@/lib/timeline/evergreen-regions";
+import {
+  buildTacticSummaryReport,
+  buildTraffickingStatusBlock,
+} from "@/lib/timeline/tactic-summary-generator";
 import {
   buildTimelineReport,
   formatCampaignLabelWithYear,
@@ -19,8 +25,10 @@ import {
   timelineSubregionSortRank,
   type Coverage,
   type HeadingLiveStatus,
+  type TacticReport,
   type TimelineEvent,
   type TimelineReport,
+  type TraffickingStatusBlock,
 } from "@/lib/timeline";
 import { requireCampaignTypeName } from "@/lib/validation/domain";
 import {
@@ -182,7 +190,9 @@ export async function generateTimeline(
     // 1. Resolve campaigns in scope.
     let campaignQuery = supabase
       .from("campaigns")
-      .select("id, name, campaign_type, start_date, end_date");
+      .select(
+        "id, name, campaign_type, start_date, end_date, include_tactic_summary, include_evergreen"
+      );
     if (campaignId) {
       campaignQuery = campaignQuery.eq("id", campaignId);
     } else if (campaignType) {
@@ -195,6 +205,8 @@ export async function generateTimeline(
         campaign_type: string;
         start_date: string | null;
         end_date: string | null;
+        include_tactic_summary: boolean;
+        include_evergreen: boolean;
       }[]
     >();
     if (campErr) return failFromDb(campErr, { action: "generateTimeline" }, "Failed to generate the timeline.");
@@ -298,6 +310,21 @@ export async function generateTimeline(
     );
 
     if (liveItems.length === 0) {
+      const campaign = campaignId ? campaignById.get(campaignId) : null;
+      if (campaign) {
+        const prepended = await buildPrependedSections(supabase, campaign);
+        if (prepended.tactics.length > 0 || prepended.traffickingStatus) {
+          return {
+            ok: true,
+            report: {
+              generatedAt: new Date().toISOString(),
+              traffickingStatus: prepended.traffickingStatus,
+              tactics: prepended.tactics,
+            },
+            eventCount: 0,
+          };
+        }
+      }
       return {
         ok: false,
         error:
@@ -426,6 +453,24 @@ export async function generateTimeline(
       headingLiveStatusByKey,
     });
 
+    if (campaignId) {
+      const campaign = campaignById.get(campaignId);
+      if (campaign) {
+        const prepended = await buildPrependedSections(supabase, campaign);
+        if (prepended.tactics.length > 0 || prepended.traffickingStatus) {
+          return {
+            ok: true,
+            report: {
+              ...report,
+              traffickingStatus: prepended.traffickingStatus,
+              tactics: [...prepended.tactics, ...report.tactics],
+            },
+            eventCount: events.length,
+          };
+        }
+      }
+    }
+
     return { ok: true, report, eventCount: events.length };
   } catch (error) {
     return toCaughtActionFailure(error, { action: "generateTimeline" }, "Failed to generate the timeline.");
@@ -433,6 +478,77 @@ export async function generateTimeline(
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
+
+type CampaignInScope = {
+  id: string;
+  name: string;
+  campaign_type: string;
+  start_date: string | null;
+  end_date: string | null;
+  include_tactic_summary: boolean;
+  include_evergreen: boolean;
+};
+
+type PrependedSections = {
+  tactics: TacticReport[];
+  traffickingStatus: TraffickingStatusBlock | null;
+};
+
+async function buildPrependedSections(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  campaign: Pick<
+    CampaignInScope,
+    | "name"
+    | "campaign_type"
+    | "start_date"
+    | "end_date"
+    | "include_tactic_summary"
+    | "include_evergreen"
+  >
+): Promise<PrependedSections> {
+  const tactics: TacticReport[] = [];
+  let traffickingStatus: TraffickingStatusBlock | null = null;
+  const summaryInput = {
+    campaignName: campaign.name,
+    campaignType: campaign.campaign_type,
+    startDate: campaign.start_date,
+    endDate: campaign.end_date,
+  };
+
+  if (campaign.include_tactic_summary) {
+    const summary = buildTacticSummaryReport(summaryInput);
+    if (summary) {
+      tactics.push(summary);
+      traffickingStatus = buildTraffickingStatusBlock(summaryInput);
+    }
+  }
+
+  if (campaign.include_evergreen) {
+    tactics.push(await buildEvergreenTacticForCampaign(supabase, campaign));
+  }
+
+  return { tactics, traffickingStatus };
+}
+
+async function buildEvergreenTacticForCampaign(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  campaign: Pick<
+    CampaignInScope,
+    "name" | "campaign_type" | "start_date" | "end_date"
+  >
+) {
+  const regionLabels = await resolveEvergreenRegionLabels(
+    supabase,
+    campaign.campaign_type
+  );
+  return buildEvergreenReport({
+    campaignName: campaign.name,
+    campaignType: campaign.campaign_type,
+    startDate: campaign.start_date,
+    endDate: campaign.end_date,
+    regionLabels,
+  });
+}
 
 async function resolveRegions(
   supabase: Awaited<ReturnType<typeof createClient>>,

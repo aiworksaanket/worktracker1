@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useReducer, useState, useTransition } from "react";
+import { useMemo, useReducer, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
@@ -26,7 +26,15 @@ import {
   type ReportRow,
   type TacticReport,
   type TimelineReport,
+  type TraffickingStatusBlock,
 } from "@/lib/timeline";
+import {
+  isEvergreenTitle,
+  segmentTopSpacing,
+  type SegmentTopSpacing,
+  timelineRenderSegments,
+} from "@/lib/timeline/render-sections";
+import { isTacticSummaryTitle } from "@/lib/timeline/tactic-summary-template";
 import { copyReportToClipboard } from "@/lib/timeline-export";
 import {
   validateReport,
@@ -149,6 +157,13 @@ function computeChangeSummary(
   if (titleEdits > 0) changes.push(titleEdits === 1 ? "Title edited" : `${titleEdits} titles edited`);
   if (rowEdits > 0) changes.push(`${rowEdits} row${rowEdits !== 1 ? "s" : ""} modified`);
   if (dateEdits > 0) changes.push(`${dateEdits} date${dateEdits !== 1 ? "s" : ""} updated`);
+
+  if (
+    original.traffickingStatus?.text !== current.traffickingStatus?.text ||
+    original.traffickingStatus?.label !== current.traffickingStatus?.label
+  ) {
+    changes.push("Trafficking Status edited");
+  }
 
   return changes.length > 0 ? changes : ["No content changes detected."];
 }
@@ -541,21 +556,80 @@ export function TimelineWorkspace({
 
           {/* ── Preview Panel — intentionally document/paper styled ───────── */}
           <div className="rounded-lg border border-border bg-card px-12 py-10 shadow-sm">
-            {report.tactics.length === 0 && (
+            {report.tactics.length === 0 && !report.traffickingStatus && (
               <p className="text-sm text-muted-foreground">No data in this report.</p>
             )}
-            {report.tactics.map((tactic, ti) => (
-              <TacticView
-                key={tactic.id}
-                tactic={tactic}
-                tacticIndex={ti}
-                isEditing={isEditing}
-                highlightedId={highlightedId}
-                highlightedField={highlightedField}
-                mutate={mutate}
-                move={move}
-              />
-            ))}
+            {(() => {
+              const segments = timelineRenderSegments(report);
+              const nodes: ReactNode[] = [];
+              let previous: (typeof segments)[number] | null = null;
+
+              for (let i = 0; i < segments.length; i++) {
+                const segment = segments[i];
+                const spacing = segmentTopSpacing(previous, segment);
+                const hasPrevious = previous !== null;
+
+                if (
+                  segment.kind === "tactic" &&
+                  isTacticSummaryTitle(segment.tactic.title)
+                ) {
+                  const next = segments[i + 1];
+                  const trafficking =
+                    next?.kind === "trafficking" ? next.block : null;
+
+                  nodes.push(
+                    <TacticSummarySection
+                      key={segment.tactic.id}
+                      tactic={segment.tactic}
+                      tacticIndex={segment.tacticIndex}
+                      trafficking={trafficking}
+                      hasPrevious={hasPrevious}
+                      spacing={spacing}
+                      isEditing={isEditing}
+                      mutate={mutate}
+                      move={move}
+                    />
+                  );
+
+                  previous = trafficking && next ? next : segment;
+                  if (trafficking) i += 1;
+                  continue;
+                }
+
+                if (segment.kind === "trafficking") {
+                  nodes.push(
+                    <TraffickingStatusLine
+                      key={segment.block.id}
+                      block={segment.block}
+                      hasPrevious={hasPrevious}
+                      spacing={spacing}
+                      isEditing={isEditing}
+                      mutate={mutate}
+                    />
+                  );
+                  previous = segment;
+                  continue;
+                }
+
+                nodes.push(
+                  <TacticView
+                    key={segment.tactic.id}
+                    tactic={segment.tactic}
+                    tacticIndex={segment.tacticIndex}
+                    hasPrevious={hasPrevious}
+                    spacing={spacing}
+                    isEditing={isEditing}
+                    highlightedId={highlightedId}
+                    highlightedField={highlightedField}
+                    mutate={mutate}
+                    move={move}
+                  />
+                );
+                previous = segment;
+              }
+
+              return nodes;
+            })()}
           </div>
 
           {/* Copy hint below the report */}
@@ -807,20 +881,301 @@ function ValidationIssueRow({
 
 /** Level 1: main tactic title — flush left. */
 const TIMELINE_TITLE_CLASS =
-  "text-[15px] font-bold underline underline-offset-2 leading-snug pl-0 ml-0 mb-4";
+  "text-[15px] font-bold underline underline-offset-2 leading-snug pl-0 ml-0";
+
+/** Uniform body text — summary lines, regions, sub-regions, nameplate rows. */
+const TIMELINE_BODY_TEXT_CLASS = "text-[13px] leading-normal text-foreground";
+
+const TIMELINE_TITLE_SPACING = {
+  compact: "mb-2",
+  normal: "mb-4",
+} as const;
+
+const TIMELINE_SECTION_SPACING = {
+  compact: "mt-2",
+  spaced: "mt-5",
+  normal: "mt-10",
+} as const;
+
+/** Indented numbered lines (summary + evergreen + normal regions). */
+const TIMELINE_LINE_CLASS = cn("pl-6", TIMELINE_BODY_TEXT_CLASS);
+
+/** Trafficking Status label — bold, no underline. */
+const TIMELINE_TRAFFICKING_LABEL_CLASS = cn(
+  TIMELINE_BODY_TEXT_CLASS,
+  "font-bold pl-0 ml-0"
+);
+
+/** Trafficking Status body — bold with underline. */
+const TIMELINE_TRAFFICKING_TEXT_CLASS = cn(
+  TIMELINE_BODY_TEXT_CLASS,
+  "font-bold underline underline-offset-2"
+);
+
+/** Gap between last Tactic Summary line and Trafficking Status headline. */
+const TIMELINE_TRAFFICKING_TOP_SPACING = "mt-5";
 
 /** Level 2: numbered region block — one indent from the title. */
-const TIMELINE_REGION_CLASS = "pl-6 text-[13px] leading-normal";
+const TIMELINE_REGION_CLASS = TIMELINE_LINE_CLASS;
 
-/** Level 3: nameplate bullets — two indents below the title; blank line below region header. */
-const TIMELINE_NAMEPLATE_LIST_CLASS =
-  "list-disc list-outside pl-12 ml-0 mt-4 mb-0 flex flex-col gap-0 font-normal text-[13px] leading-normal marker:text-foreground";
+/** Level 3: nameplate bullets — two indents below the title. */
+const TIMELINE_NAMEPLATE_LIST_CLASS = cn(
+  "list-disc list-outside pl-12 ml-0 mt-4 mb-0 flex flex-col gap-0 font-normal marker:text-foreground",
+  TIMELINE_BODY_TEXT_CLASS
+);
 
 // ─── Tactic report ────────────────────────────────────────────────────────────
+
+function sectionTopClass(hasPrevious: boolean, spacing: SegmentTopSpacing): string {
+  if (!hasPrevious) return "";
+  return TIMELINE_SECTION_SPACING[spacing];
+}
+
+function TacticSummarySection({
+  tactic,
+  tacticIndex,
+  trafficking,
+  hasPrevious,
+  spacing,
+  isEditing,
+  mutate,
+  move,
+}: {
+  tactic: TacticReport;
+  tacticIndex: number;
+  trafficking: TraffickingStatusBlock | null;
+  hasPrevious: boolean;
+  spacing: SegmentTopSpacing;
+  isEditing: boolean;
+  mutate: (fn: (draft: TimelineReport) => void) => void;
+  move: <T>(arr: T[], i: number, dir: -1 | 1) => void;
+}) {
+  return (
+    <section className={sectionTopClass(hasPrevious, spacing)}>
+      {isEditing ? (
+        <input
+          value={tactic.title}
+          onChange={(e) =>
+            mutate((d) => {
+              d.tactics[tacticIndex].title = e.target.value;
+            })
+          }
+          className={cn(
+            "w-full bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none font-bold underline underline-offset-2",
+            TIMELINE_TITLE_CLASS,
+            TIMELINE_TITLE_SPACING.compact
+          )}
+        />
+      ) : (
+        <p
+          className={cn(
+            TIMELINE_TITLE_CLASS,
+            TIMELINE_TITLE_SPACING.compact,
+            "text-foreground break-words"
+          )}
+        >
+          {tactic.title}
+        </p>
+      )}
+
+      <div className="flex flex-col gap-1">
+        {tactic.regions.map((block, ri) => (
+          <SummaryLineView
+            key={block.id}
+            block={block}
+            index={ri}
+            tacticIndex={tacticIndex}
+            regionIndex={ri}
+            regionCount={tactic.regions.length}
+            isEditing={isEditing}
+            mutate={mutate}
+            move={move}
+          />
+        ))}
+      </div>
+
+      {trafficking && (
+        <TraffickingStatusLine
+          block={trafficking}
+          hasPrevious={false}
+          spacing="compact"
+          isEditing={isEditing}
+          mutate={mutate}
+          embedded
+        />
+      )}
+    </section>
+  );
+}
+
+function SummaryLineView({
+  block,
+  index,
+  tacticIndex,
+  regionIndex,
+  regionCount,
+  isEditing,
+  mutate,
+  move,
+}: {
+  block: ReportRegionBlock;
+  index: number;
+  tacticIndex: number;
+  regionIndex: number;
+  regionCount: number;
+  isEditing: boolean;
+  mutate: (fn: (draft: TimelineReport) => void) => void;
+  move: <T>(arr: T[], i: number, dir: -1 | 1) => void;
+}) {
+  return (
+    <div className={TIMELINE_LINE_CLASS}>
+      <div className="flex flex-wrap items-baseline gap-x-1 gap-y-0.5">
+        <span className="shrink-0 tabular-nums font-bold">{index + 1}.</span>
+        {isEditing ? (
+          <span className="inline-flex flex-wrap items-baseline gap-x-1 gap-y-0.5 min-w-0 flex-1">
+            <input
+              value={block.heading}
+              onChange={(e) =>
+                mutate((d) => {
+                  d.tactics[tacticIndex].regions[regionIndex].heading =
+                    e.target.value;
+                })
+              }
+              className={cn(
+                TIMELINE_BODY_TEXT_CLASS,
+                "font-bold bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none min-w-[140px]"
+              )}
+            />
+            <span className="font-bold">:</span>
+            <input
+              value={block.dateLabel}
+              onChange={(e) =>
+                mutate((d) => {
+                  d.tactics[tacticIndex].regions[regionIndex].dateLabel =
+                    e.target.value;
+                })
+              }
+              className={cn(
+                TIMELINE_BODY_TEXT_CLASS,
+                "font-normal bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none min-w-[180px] flex-1"
+              )}
+              placeholder="Status text"
+            />
+            <RowControls
+              onUp={
+                regionIndex > 0
+                  ? () =>
+                      mutate((d) =>
+                        move(d.tactics[tacticIndex].regions, regionIndex, -1)
+                      )
+                  : undefined
+              }
+              onDown={
+                regionIndex < regionCount - 1
+                  ? () =>
+                      mutate((d) =>
+                        move(d.tactics[tacticIndex].regions, regionIndex, 1)
+                      )
+                  : undefined
+              }
+              onDelete={() =>
+                mutate((d) => {
+                  d.tactics[tacticIndex].regions.splice(regionIndex, 1);
+                })
+              }
+            />
+          </span>
+        ) : (
+          <span className="break-words min-w-0">
+            <span className="font-bold">{block.heading}</span>
+            <span className="font-bold">:</span>
+            {block.dateLabel ? (
+              <span className="font-normal"> {block.dateLabel}</span>
+            ) : null}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TraffickingStatusLine({
+  block,
+  hasPrevious,
+  spacing,
+  isEditing,
+  mutate,
+  embedded = false,
+}: {
+  block: TraffickingStatusBlock;
+  hasPrevious: boolean;
+  spacing: SegmentTopSpacing;
+  isEditing: boolean;
+  mutate: (fn: (draft: TimelineReport) => void) => void;
+  embedded?: boolean;
+}) {
+  const line = (
+    <div
+      id={`trafficking-${block.id}`}
+      className={cn(
+        "pl-0 ml-0",
+        embedded && TIMELINE_TRAFFICKING_TOP_SPACING
+      )}
+    >
+      {isEditing ? (
+        <div className="flex flex-wrap items-baseline gap-x-1 min-w-0">
+          <input
+            value={block.label}
+            onChange={(e) =>
+              mutate((d) => {
+                if (d.traffickingStatus) {
+                  d.traffickingStatus.label = e.target.value;
+                }
+              })
+            }
+            className={cn(
+              TIMELINE_TRAFFICKING_LABEL_CLASS,
+              "bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none min-w-[100px] shrink-0"
+            )}
+          />
+          <span className={cn(TIMELINE_TRAFFICKING_LABEL_CLASS, "shrink-0")}>:</span>
+          <input
+            value={block.text}
+            onChange={(e) =>
+              mutate((d) => {
+                if (d.traffickingStatus) {
+                  d.traffickingStatus.text = e.target.value;
+                }
+              })
+            }
+            className={cn(
+              TIMELINE_TRAFFICKING_TEXT_CLASS,
+              "bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none min-w-[12rem] flex-1"
+            )}
+            placeholder="[TDA] Toyota - Campaign - Regional Trafficking Status"
+          />
+        </div>
+      ) : (
+        <p className="break-words">
+          <span className={TIMELINE_TRAFFICKING_LABEL_CLASS}>{block.label}:</span>{" "}
+          <span className={TIMELINE_TRAFFICKING_TEXT_CLASS}>{block.text}</span>
+        </p>
+      )}
+    </div>
+  );
+
+  if (embedded) return line;
+
+  return (
+    <div className={sectionTopClass(hasPrevious, spacing)}>{line}</div>
+  );
+}
 
 function TacticView({
   tactic,
   tacticIndex,
+  hasPrevious,
+  spacing,
   isEditing,
   highlightedId,
   highlightedField,
@@ -829,14 +1184,22 @@ function TacticView({
 }: {
   tactic: TacticReport;
   tacticIndex: number;
+  hasPrevious: boolean;
+  spacing: SegmentTopSpacing;
   isEditing: boolean;
   highlightedId: string | null;
   highlightedField: ValidationLocation["field"] | null;
   mutate: (fn: (draft: TimelineReport) => void) => void;
   move: <T>(arr: T[], i: number, dir: -1 | 1) => void;
 }) {
+  const isEvergreen = isEvergreenTitle(tactic.title);
+  const titleSpacing =
+    isEvergreen || (hasPrevious && spacing === "compact")
+      ? TIMELINE_TITLE_SPACING.compact
+      : TIMELINE_TITLE_SPACING.normal;
+
   return (
-    <section className={cn(tacticIndex > 0 && "mt-10")}>
+    <section className={sectionTopClass(hasPrevious, spacing)}>
       {/* Title — bold, underlined, larger */}
       {isEditing ? (
         <input
@@ -849,15 +1212,21 @@ function TacticView({
           className={cn(
             "w-full bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none font-bold underline underline-offset-2",
             TIMELINE_TITLE_CLASS,
+            titleSpacing,
           )}
         />
       ) : (
-        <p className={cn(TIMELINE_TITLE_CLASS, "text-foreground break-words")}>
+        <p className={cn(TIMELINE_TITLE_CLASS, titleSpacing, "text-foreground break-words")}>
           {tactic.title}
         </p>
       )}
 
-      <div className="flex flex-col space-y-4 pl-0 ml-0">
+      <div
+        className={cn(
+          "flex flex-col pl-0 ml-0",
+          isEvergreen ? "gap-1" : "space-y-4"
+        )}
+      >
         {tactic.regions.map((block, ri) => (
           <RegionView
             key={block.id}
@@ -865,6 +1234,7 @@ function TacticView({
             tacticIndex={tacticIndex}
             regionIndex={ri}
             regionCount={tactic.regions.length}
+            compact={isEvergreen}
             isEditing={isEditing}
             highlightedId={highlightedId}
             highlightedField={highlightedField}
@@ -887,6 +1257,7 @@ function RegionView({
   tacticIndex,
   regionIndex,
   regionCount,
+  compact = false,
   isEditing,
   highlightedId,
   highlightedField,
@@ -897,6 +1268,7 @@ function RegionView({
   tacticIndex: number;
   regionIndex: number;
   regionCount: number;
+  compact?: boolean;
   isEditing: boolean;
   highlightedId: string | null;
   highlightedField: ValidationLocation["field"] | null;
@@ -941,7 +1313,8 @@ function RegionView({
                 })
               }
               className={cn(
-                "text-[13px] font-bold border-b outline-none min-w-[140px]",
+                TIMELINE_BODY_TEXT_CLASS,
+                "font-bold border-b outline-none min-w-[140px]",
                 regionHit && highlightedField === "heading"
                   ? "border-solid border-destructive/60 bg-destructive/5"
                   : "bg-transparent border-dashed border-border/60 focus:border-primary"
@@ -957,7 +1330,8 @@ function RegionView({
                 })
               }
               className={cn(
-                "text-[13px] font-normal border-b outline-none min-w-[180px]",
+                TIMELINE_BODY_TEXT_CLASS,
+                "font-normal border-b outline-none min-w-[180px]",
                 regionHit && highlightedField === "dateLabel"
                   ? "border-solid border-destructive/60 bg-destructive/5"
                   : "bg-transparent border-dashed border-border/60 focus:border-primary"
@@ -1005,26 +1379,33 @@ function RegionView({
       </div>
 
       {/* Level 3 — solid bullets; aligned indent under region header */}
-      <ul className={TIMELINE_NAMEPLATE_LIST_CLASS}>
-        {block.rows.map((row, ri) => {
-          const rowHit = highlightedId === `row-${row.id}`;
-          return (
-            <RowView
-              key={row.id}
-              row={row}
-              tacticIndex={tacticIndex}
-              regionIndex={regionIndex}
-              rowIndex={ri}
-              rowCount={block.rows.length}
-              isEditing={isEditing}
-              isHighlighted={rowHit}
-              highlightedField={rowHit ? highlightedField : null}
-              mutate={mutate}
-              move={move}
-            />
-          );
-        })}
-      </ul>
+      {block.rows.length > 0 && (
+        <ul
+          className={cn(
+            TIMELINE_NAMEPLATE_LIST_CLASS,
+            compact && "mt-1"
+          )}
+        >
+          {block.rows.map((row, ri) => {
+            const rowHit = highlightedId === `row-${row.id}`;
+            return (
+              <RowView
+                key={row.id}
+                row={row}
+                tacticIndex={tacticIndex}
+                regionIndex={regionIndex}
+                rowIndex={ri}
+                rowCount={block.rows.length}
+                isEditing={isEditing}
+                isHighlighted={rowHit}
+                highlightedField={rowHit ? highlightedField : null}
+                mutate={mutate}
+                move={move}
+              />
+            );
+          })}
+        </ul>
+      )}
 
       {isEditing && (
         <button
@@ -1114,7 +1495,8 @@ function RowView({
       <li
         id={`row-${row.id}`}
         className={cn(
-          "text-[13px] text-foreground transition-colors leading-snug",
+          TIMELINE_BODY_TEXT_CLASS,
+          "transition-colors",
           isHighlighted && !hf && "rounded -mx-1 px-1 bg-primary/8"
         )}
       >
@@ -1163,7 +1545,8 @@ function RowView({
     <li
       id={`row-${row.id}`}
       className={cn(
-        "text-[13px] transition-colors leading-snug",
+        TIMELINE_BODY_TEXT_CLASS,
+        "transition-colors",
         isHighlighted && !highlightedField && "rounded -mx-1 px-1 bg-primary/8"
       )}
     >

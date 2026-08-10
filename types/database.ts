@@ -37,6 +37,10 @@ export type Campaign = {
   start_date: string | null;
   end_date: string | null;
   status: CampaignStatus;
+  /** When true, generateTimeline prepends Evergreen for this campaign only. */
+  include_evergreen: boolean;
+  /** When true, generateTimeline prepends Tactic Summary for this campaign only. */
+  include_tactic_summary: boolean;
   copied_from_campaign_id: string | null;
   created_at: string;
 };
@@ -314,6 +318,8 @@ export type Database = {
           start_date?: string | null;
           end_date?: string | null;
           status?: CampaignStatus;
+          include_evergreen?: boolean;
+          include_tactic_summary?: boolean;
           copied_from_campaign_id?: string | null;
           created_at?: string;
         };
@@ -324,6 +330,8 @@ export type Database = {
           start_date?: string | null;
           end_date?: string | null;
           status?: CampaignStatus;
+          include_evergreen?: boolean;
+          include_tactic_summary?: boolean;
           copied_from_campaign_id?: string | null;
           created_at?: string;
         };

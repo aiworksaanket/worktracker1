@@ -198,7 +198,7 @@ function buildSections(
     sections.push({
       id: "settings",
       label: "Settings",
-      href: "/settings",
+      href: "/settings/campaign-pacing",
       icon: Settings,
       match: (p) => p === "/settings" || p.startsWith("/settings/"),
       children: [],
