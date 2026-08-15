@@ -287,18 +287,18 @@ Counts history events where `new_status = 'live'`, grouped by Eastern Canada day
 - Views: **ITTT July**, **Newcomer July**, **P&S** (`pacing_views`)
 - Four tactic worksheets: Display, Demand Gen, Social, YouTube
 
-### Import filtering (ITTT July)
+### Import filtering (ITTT)
 
-Rows must match worksheet-specific name patterns:
+Rows must match worksheet-specific name patterns. Display is year-round. Other ITTT tactics use the **current Eastern Canada month** (`America/Toronto`) at sync time — never a hardcoded month.
 
 | Worksheet | Required pattern in campaign name |
 |---|---|
 | Display | `JanDec_Base_Display` |
-| Demand Gen | `Jul_Base_DemandGen` |
-| Social | `Jul_Base_Social` |
-| YouTube | `Jul_Base_YouTube` |
+| Demand Gen | `{Mon}_Base_DemandGen` (e.g. `Aug_Base_DemandGen` in August) |
+| Social | `{Mon}_Base_Social` |
+| YouTube | `{Mon}_Base_YouTube` |
 
-Flight tokens (JanDec, Jul) describe timing — they do **not** determine campaign type. The pacing view determines type.
+`{Mon}` is the 3-letter English month from the Canada calendar (`Jul`, `Aug`, `Sep`, …). Flight tokens describe timing — they do **not** determine campaign type. The pacing view determines type.
 
 ### Region parsing (pacing)
 

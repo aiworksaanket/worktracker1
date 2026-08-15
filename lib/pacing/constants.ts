@@ -1,4 +1,5 @@
 import type { PacingCampaignTypeSlug } from "@/lib/pacing/campaign-type";
+import { CAMPAIGN_TZ } from "@/lib/timeline";
 
 /** Pacing view slugs — one per campaign type, all backed by the same Google Sheet. */
 export const ITTT_JULY_VIEW_SLUG = "ittt-july";
@@ -62,16 +63,33 @@ export const PACING_TACTIC_ORDER = [
 ] as const;
 
 /**
- * ITTT campaign-name tokens required per tactic worksheet (case-insensitive
- * substring match). Non-Display ITTT tactics use Jul_Base_* names without
- * JanDec — see docs/business-rules.md.
+ * 3-letter English month in Eastern Canada (`America/Toronto`), matching
+ * Google Sheet tokens (`Jul`, `Aug`, `Sep`, …). Resolved at call time so a
+ * long-running server still picks up month changes without a restart.
  */
-export const ITTT_TACTIC_WORKSHEET_PATTERNS: Record<string, readonly string[]> = {
-  Display: ["jandec_base_display", "jandec"],
-  "Demand Gen": ["jul_base_demandgen"],
-  Social: ["jul_base_social"],
-  YouTube: ["jul_base_youtube"],
-};
+export function easternMonthAbbr(reference = new Date()): string {
+  return reference.toLocaleDateString("en-US", {
+    month: "short",
+    timeZone: CAMPAIGN_TZ,
+  });
+}
+
+/**
+ * ITTT campaign-name tokens required per tactic worksheet (case-insensitive
+ * substring match). Display is year-round JanDec. Other tactics use the
+ * current Eastern Canada month: `{Mon}_Base_{Tactic}` (e.g. Aug_Base_Social).
+ */
+export function itttTacticWorksheetPatterns(
+  reference = new Date()
+): Record<string, readonly string[]> {
+  const month = easternMonthAbbr(reference).toLowerCase();
+  return {
+    Display: ["jandec_base_display", "jandec"],
+    "Demand Gen": [`${month}_base_demandgen`],
+    Social: [`${month}_base_social`],
+    YouTube: [`${month}_base_youtube`],
+  };
+}
 
 /** Google Sheet worksheet names → tactic names. */
 export const PACING_SHEET_TACTICS: Record<string, string> = {

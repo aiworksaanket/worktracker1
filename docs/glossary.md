@@ -108,14 +108,14 @@ Domain terminology used throughout Work Tracker.
 | **External Row Key** | Unique sheet row identifier: `{spreadsheetId}:{sheetName}:{rowNumber}` |
 | **Flight End** | Derived: Went Live On + Total Flight (Days) − 1 day |
 
-### ITTT July worksheet patterns
+### ITTT worksheet patterns
 
 | Worksheet | Campaign name pattern |
 |---|---|
-| Display | `JanDec_Base_Display` |
-| Demand Gen | `Jul_Base_DemandGen` |
-| Social | `Jul_Base_Social` |
-| YouTube | `Jul_Base_YouTube` |
+| Display | `JanDec_Base_Display` (year-round) |
+| Demand Gen | `{Mon}_Base_DemandGen` — current Eastern Canada month |
+| Social | `{Mon}_Base_Social` |
+| YouTube | `{Mon}_Base_YouTube` |
 
 ---
 

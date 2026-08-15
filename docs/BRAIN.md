@@ -206,7 +206,7 @@ Select campaign → sheet pivots Tracker items into Language × Nameplate grids 
 Pick filters → `generateTimeline` → builds report in memory from **current live** items + go-live dates (not a mutation). Optional **Tactic Summary**, **Trafficking Status**, and **Evergreen** when enabled per campaign in Settings — order Summary → Trafficking → Evergreen → normal tactics. Default templates from campaign month, editable in preview, never written to Tracker.
 
 ### Pacing sync
-Any authenticated user → `syncPacingView` when live sync enabled → reads Sheets → upserts pacing tables.
+Any authenticated user → `syncPacingView` when live sync enabled → reads Sheets → upserts pacing tables. ITTT non-Display rows match the current Eastern Canada month (`{Mon}_Base_*`); Display stays JanDec.
 
 ### Settings
 Admin hub at `/settings` with subsections (Campaign Pacing, Campaign Timeline, …). Campaign Pacing: edit `pacing_views.label` and toggle `show_pacing`. Campaign Timeline: toggle `campaigns.include_tactic_summary` and `campaigns.include_evergreen` per campaign (by campaign ID). See [settings.md](./settings.md).

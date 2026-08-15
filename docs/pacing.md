@@ -24,6 +24,8 @@ Data comes from a Google Spreadsheet (server-side read), not from the Tracker.
 
 Defined in `lib/pacing/constants.ts`.
 
+ITTT import patterns: Display = `JanDec`; Demand Gen / Social / YouTube = current Eastern Canada month at sync time (`Aug_Base_*` in August, `Sep_Base_*` in September, etc.). Not hardcoded to July.
+
 ---
 
 ## Sync
