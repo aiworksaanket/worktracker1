@@ -144,7 +144,9 @@ function languageLabelCell(text: string): sheets_v4.Schema$CellData {
 /**
  * Data cell. Dated (live) cells are written as REAL dates with a calendar
  * data-validation so the client can pick a date in Google Sheets; the number
- * format ("mmm-dd") keeps the on-page look. Pending cells stay as text.
+ * format ("mmm-dd") keeps the on-page look. Pending cells are left BLANK with
+ * the same calendar picker so the client can pick a date on them too — the
+ * pending background band still marks them as pending.
  *
  * Note: the sheet is an output copy — a date the client edits here is not read
  * back into WorkTracker and is overwritten on the next sync.
@@ -176,13 +178,23 @@ function dataCell(block: CampaignStatusBlock, lang: string, np: string): sheets_
     };
   }
 
-  // Pending cell: plain "Pending" text with NO date validation. A DATE_IS_VALID
-  // rule would flag the non-date "Pending" value ("Invalid: Input must be a
-  // valid date"), so it is intentionally omitted here. The field mask includes
-  // dataValidation, so re-syncing clears any validation left on these cells.
+  // Pending cell: intentionally BLANK (no "Pending" text) with a date calendar
+  // picker so the client can pick a go-live date directly in the sheet. Literal
+  // "Pending" text under a DATE_IS_VALID rule would show an "Invalid: input must
+  // be a valid date" triangle; a blank cell validates cleanly. The pending
+  // background band (baseFormat) still marks the cell as pending, and the
+  // Summary tab continues to show "Pending". Omitting userEnteredValue while the
+  // field mask includes it clears any prior text on re-sync.
   return {
-    userEnteredValue: { stringValue: cell?.display ?? "Pending" },
-    userEnteredFormat: baseFormat,
+    userEnteredFormat: {
+      ...baseFormat,
+      numberFormat: { type: "DATE", pattern: DATE_PATTERN },
+    },
+    dataValidation: {
+      condition: { type: "DATE_IS_VALID" },
+      strict: false,
+      showCustomUi: true,
+    },
   };
 }
 
@@ -1098,18 +1110,25 @@ export async function verifyCampaignStatusData(
       const block = target.placed.block;
       block.languageRows.forEach((lang, li) => {
         block.nameplateColumns.forEach((np, ni) => {
-          const expected = (block.cells[lang]?.[np]?.display ?? "Pending").trim();
+          const cellData = block.cells[lang]?.[np];
+          const isLive = cellData?.status === "live" && !!cellData?.goLiveDate;
           const actual = (rows[li]?.[ni] ?? "").trim();
           checkedCells += 1;
-          if (expected !== actual) {
-            mismatches.push({
-              tacticLabel: target.tabLabel,
-              blockTitle: block.title,
-              language: lang,
-              nameplate: np,
-              expected,
-              actual: actual || "(empty)",
-            });
+          // Pending cells are intentionally blank + client-editable (calendar
+          // picker), so any value there is allowed. Only assert live go-live
+          // dates against WorkTracker.
+          if (isLive) {
+            const expected = (cellData?.display ?? "").trim();
+            if (expected !== actual) {
+              mismatches.push({
+                tacticLabel: target.tabLabel,
+                blockTitle: block.title,
+                language: lang,
+                nameplate: np,
+                expected,
+                actual: actual || "(empty)",
+              });
+            }
           }
         });
       });
