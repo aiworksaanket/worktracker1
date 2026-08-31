@@ -12,6 +12,7 @@ import {
 } from "@dnd-kit/core";
 import { toast } from "sonner";
 
+import { syncCampaignStatusSheet } from "@/app/(protected)/campaign-status/actions";
 import {
   updateTrackerGoLiveDates,
   updateTrackerItemStatuses,
@@ -1045,6 +1046,23 @@ export function TrackerWorkspace({
     toast.success(
       `Updated ${entries.length} item${entries.length !== 1 ? "s" : ""}`
     );
+
+    // Best-effort Google Sheet sync. Tracker is the source of truth: a Sheets
+    // failure never blocks or rolls back the save. No-op when no sheet exists.
+    void syncCampaignStatusSheet(campaignId)
+      .then((res) => {
+        if (res.ok && res.state.linked && res.state.lastSyncStatus === "failed") {
+          toast.warning(
+            "Tracker saved. Google Sheet sync failed — retry on Campaign Status."
+          );
+        }
+      })
+      .catch(() => {
+        toast.warning(
+          "Tracker saved. Google Sheet sync failed — retry on Campaign Status."
+        );
+      });
+
     router.refresh();
     return true;
   }, [statusOverrides, originalStatus, router, campaignId]);

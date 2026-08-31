@@ -140,9 +140,23 @@ The Approval Pending column is only rendered when the selected tactic is Social.
 - Projection over `campaign_tracker_items` — **no separate structure or date override tables**.
 - Structure always comes from Campaign Builder generate/copy.
 - Cell colors are derived from `go_live_date` day-of-month (1–12 green, 13–16 yellow, 17–19 orange, 20–31 red, else grey Pending).
-- Campaign Status is **read-only** — dates/status are changed only in Tracker.
+- Campaign Status is **read-only** on the page — dates/status are changed only in Tracker.
 - Region grouping for block titles: PRA combined; PAC and CEN separate leaves; ATL standalone (sheet layout — PAC differs from Timeline combined headings).
 - Excel export must keep the same tabs, grids, colors, and legend for client delivery.
+
+### Live Google Sheets sync (output only)
+
+- Google Sheets is a **synchronized client-facing OUTPUT, never a source of truth**. Source-of-truth model: Campaign Builder = structure, Tracker = status/dates, Campaign Status = projection, Google Sheet = synced copy.
+- **One sheet per campaign**, identified by `campaign_status_sheets.spreadsheet_id` — never searched by name, never duplicated. Title is generated from the campaign name: `[TDA] Toyota - {name} | Media - Ads Trafficking Status`.
+- The **service account owns** each sheet; all Google calls are server-side only. Users cannot supply arbitrary spreadsheet IDs.
+- **Tracker save never rolls back on a Sheets failure.** Sync is best-effort and independent; failures are recorded and retried via `Retry Sync`.
+- Data sync writes **only the app-owned status cells** (value + color) plus the app-owned `Summary` tab in a **single batched** call — it does not rebuild the sheet or touch client-entered cells.
+- The **first tab is `Summary`** — a projection, not stored data. One row per tactic (`S. No. | Tactics | Assets In-market Timeline`) in the existing tactic order. Display is labeled `Display Banners (Offer)` in Summary only (the tactic tab stays `Offer Display Banners`). Other tactics keep the existing client-facing label. **Summary Date(tactic) = MIN(go_live_date) over all Live Tracker items in that tactic** (all regions/sub-regions/nameplates/languages); `Pending` when none are live. Recalculated from current Tracker data on every sync (recovers earlier dates, and falls back to the next-earliest live date when the earliest item returns to Pending). Created once at position 0, reused, never duplicated; does not change the structure signature or existing tactic tabs.
+- **Evergreen (manual, ITTT / GIAG / Newcomer only):** these campaigns get a first `Display Banners (Evergreen)` summary row that is **client-maintained, not derived from Tracker**. It defaults to the **1st of the campaign month** and has a calendar date picker. The sync **preserves manual edits** — it only writes the default when the cell is empty and never overwrites a client-entered date. Eligibility comes from the campaign type/name (not the Timeline Evergreen toggle).
+- **Date pickers on cells:** Live cells are real dates with a calendar picker. Pending cells show plain `Pending` text with no date validation (a date rule would flag `Pending` as an invalid date); go-live dates are set in Tracker, the source of truth.
+- Structure changes are **non-destructive**: drift vs stored `structure_signature` is shown as a reviewable mismatch (missing/unexpected); an explicit admin `Sync Structure` only adds/refreshes the app grid and never deletes unexpected worksheets or client data.
+- Authorization: create sheet + structure sync = `requireAdmin`; data-only status sync = `requireUser`. Gated by `CAMPAIGN_STATUS_SYNC_ENABLED`.
+- Excel export is preserved and unaffected.
 
 ---
 

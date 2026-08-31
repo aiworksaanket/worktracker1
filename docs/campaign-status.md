@@ -79,9 +79,15 @@ Colors are computed in UI/export — never stored.
 | Path | Role |
 |---|---|
 | `lib/campaign-status/*` | Pivot, colors, titles, Excel |
-| `app/(protected)/campaign-status/actions.ts` | Load, cell update, export |
+| `lib/campaign-status/sheet-naming.ts` | Dynamic Google Sheet + Summary titles |
+| `lib/campaign-status/summary.ts` | Summary projection: earliest live go-live date per tactic |
+| `lib/campaign-status/sheet-layout.ts` | Deterministic itemId → cell geometry + structure signature |
+| `lib/campaign-status/structure-diff.ts` | Builder vs sheet mismatch diff |
+| `lib/campaign-status/sheet-sync.ts` | Google create / batched data push / structure sync / read |
+| `lib/google/sheets-client.ts` | Write-capable Sheets + Drive client (server-only) |
+| `app/(protected)/campaign-status/actions.ts` | Load, export, create/sync/retry/structure actions |
 | `app/(protected)/campaign-status/page.tsx` | Route |
-| `components/campaign-status/*` | Workspace UI |
+| `components/campaign-status/*` | Workspace UI + Google Sheet panel + mismatch panel |
 
 ---
 
@@ -92,3 +98,77 @@ Colors are computed in UI/export — never stored.
 1. Vertical spreadsheet Legend (mint header + one color row each), then blank rows — page UI keeps the horizontal legend  
 2. Blocks in the same horizontal bands as the UI (CEN side-by-side, then PAC, then PRA + ATL)  
 3. Same titles, grids, fills, and borders
+
+Excel export is unchanged by the live Google Sheets sync and remains available.
+
+---
+
+## Live Google Sheets sync
+
+The Campaign Status projection can be synchronized to a **client-facing Google Sheet**. This is an OUTPUT only — the sheet is never a source of truth.
+
+### Source-of-truth model
+
+| Layer | Owns |
+|---|---|
+| Campaign Builder | Structure (regions, tactics, nameplates, languages) |
+| Tracker | Operational status + go-live dates |
+| Campaign Status | Read-only projection over Tracker |
+| Google Sheet | Synchronized, client-facing copy |
+
+### Identity & creation
+
+- One spreadsheet per campaign. The mapping (`campaign_id ↔ spreadsheet_id`) lives in the `campaign_status_sheets` table — the sheet is **never** searched by name.
+- The **service account creates and owns** each sheet, then shares it (see env below). Title is generated dynamically: `[TDA] Toyota - {campaign name} | Media - Ads Trafficking Status` — nothing hardcoded.
+- Creation is admin-only and explicit (`Create Sheet` on the page). Worksheets/tabs come from the campaign's tactics; structure (region blocks, nameplate columns, language rows) comes from Campaign Builder.
+
+### Summary tab (first worksheet)
+
+- The **first tab** of every synced sheet is `Summary` — a high-level "which tactic went live first, and when" view. It is another projection of Tracker data; there is **no separate table or stored date**.
+- Title is dynamic: `Summary - Media Ads Trafficking | [TDA] Toyota - {campaign name}` (reuses `campaignStatusSummaryTitle`).
+- Table columns: `S. No. | Tactics | Assets In-market Timeline`. One row per Campaign Status tactic tab, in the existing tactic order. Display is shown as `Display Banners (Offer)` in Summary only — the Google Sheet tactic tab remains `Offer Display Banners`. Other tactics reuse the existing client-facing tab label.
+- **Summary Date(tactic) = MIN(go_live_date)** over all `Live` Tracker items in that tactic (across every region, sub-region, nameplate, and language). If nothing is live yet, the tactic shows `Pending`. Date format reuses `formatCampaignStatusDate` (e.g. `Aug-07`). Logic lives in `lib/campaign-status/summary.ts` and reuses the already-loaded projection (no extra Tracker query).
+- Placement/idempotency: created as the first worksheet on `Create Sheet`; if an older sheet has no `Summary`, it is added at index 0 during the next sync/structure-sync. It is reused (never duplicated) and does not affect the structure signature or the structure diff.
+- **Evergreen row (manual):** ITTT / GIAG / Newcomer campaigns get a first `Display Banners (Evergreen)` row. Unlike the auto tactic rows, it is **not** derived from Tracker — it defaults to the **1st of the campaign month** (`resolveEvergreenMonthYear` → `evergreenFirstDayKey`, from the campaign start/end date or the month token in the name) and carries a **calendar date picker** so the client can adjust it. The sync **preserves manual edits**: it reads the current Evergreen cell and only writes the default when that cell is empty (or the sheet/Summary is being created), never clobbering a client-entered date. Eligibility reuses `isItttCampaignType` / `isNewcomerCampaignType` plus a GIAG token check — not the Timeline Evergreen toggle.
+
+### Date pickers
+
+- **Live** status cells are written as real dates (`mmm-dd`) with a `DATE_IS_VALID` calendar picker (`showCustomUi`).
+- **Pending** status cells show plain `Pending` text with **no** date validation. A date picker there would flag the non-date `Pending` value as invalid ("Input must be a valid date"), so validation is intentionally omitted; go-live dates are set in Tracker (the source of truth).
+- The Evergreen summary cell uses the same real-date + picker treatment.
+
+### Status sync (data-only)
+
+- After a Tracker save succeeds, the Campaign Status page **best-effort** pushes the current status/dates to the sheet in one batched call — the same batch also recomputes and refreshes the `Summary` tab. It also runs on demand via `Sync now` / `Retry Sync`.
+- Only the app-owned status cells (value + color) and the app-owned `Summary` tab are written; tactic-tab titles, headers, and any client cells outside the grid are left untouched.
+- Colors/dates reuse the existing Campaign Status logic (day-of-month bands) — no second calculation.
+
+### Structure changes (non-destructive)
+
+- Each sheet stores a `structure_signature` (hash of the Builder projection). If the current structure drifts from it, the page shows a **Structure mismatch** panel (missing vs unexpected) and blocks blind data pushes.
+- `Sync Structure` (admin) is additive: it adds missing worksheets and refreshes the app-owned grid. It never deletes unexpected worksheets or client-entered cells.
+
+### Failure isolation
+
+- Tracker and Sheet sync are independent. A Google API failure **never** rolls back a Tracker save. Failures are recorded (`last_sync_status='failed'`, `last_sync_error`) and surfaced with `Retry Sync`.
+
+### Authorization
+
+- Create sheet + structure sync: **admin** (`requireAdmin`).
+- Data-only status sync: any authenticated user (`requireUser`), matching the Tracker model.
+- All Google calls are server-side only; credentials never reach the browser. Users cannot pass arbitrary spreadsheet IDs — the server resolves the ID from the campaign's mapping row.
+
+### Configuration (env, server-only)
+
+| Var | Purpose |
+|---|---|
+| `CAMPAIGN_STATUS_SYNC_ENABLED` | Master gate (`true` to enable). Reuses the pacing service-account credentials. |
+| `CAMPAIGN_STATUS_SHARE_MODE` | `anyone` \| `domain` \| `emails` \| `none` |
+| `CAMPAIGN_STATUS_SHARE_EMAILS` | Comma-separated client emails (when mode `emails`) |
+| `CAMPAIGN_STATUS_SHARE_DOMAIN` | Workspace domain (when mode `domain`) |
+
+**External setup required:** enable the Google **Sheets API + Drive API** on the service-account project, and grant scopes `spreadsheets` (write) + `drive.file` (share app-created files). Without Drive access the sheet is still created but the shared link will not be openable — the app surfaces a clear warning rather than failing silently.
+
+### Database
+
+`campaign_status_sheets` (additive, manual migration `20260831120000_campaign_status_sheets.sql`): `campaign_id` (unique), `spreadsheet_id`, `spreadsheet_url`, `structure_signature`, `last_synced_at`, `last_sync_status`, `last_sync_error`, `created_by`. No existing table changes.

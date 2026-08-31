@@ -101,11 +101,15 @@ flowchart TD
   TR -->|status change trigger| HI[campaign_tracker_history]
   TI --> TL[Timeline generate - read only]
   TI --> DB[Dashboard aggregations]
+  TI --> CS[Campaign Status projection]
+  CS -->|syncCampaignStatusSheet - batched, best-effort| GSheet[Google Sheet - client copy]
   GS[Google Sheets] -->|syncPacingView| PR[pacing_* tables]
   PR --> PU[Pacing UI]
 ```
 
 Tracker execution data and pacing budget data are **separate pipelines**.
+
+Campaign Status → Google Sheet is an **output-only, best-effort** flow: the service account owns one sheet per campaign (mapped in `campaign_status_sheets`), Tracker saves push status/dates in one batched call, and a Sheets failure never rolls back Tracker. The sheet is never a source of truth. See [campaign-status.md](./campaign-status.md).
 
 ---
 
@@ -120,7 +124,9 @@ Tracker execution data and pacing budget data are **separate pipelines**.
 | `lib/sync-campaign-structure.ts` | Languages/nameplates/tracker sync |
 | `lib/timeline.ts` | Timeline report model |
 | `lib/pacing/*` | Math + rollups |
-| `lib/pacing-sync/*` | Sheets import |
+| `lib/pacing-sync/*` | Sheets import (read-only) |
+| `lib/google/sheets-client.ts` | Write-capable Sheets + Drive client (Campaign Status sync) |
+| `lib/campaign-status/sheet-*.ts`, `structure-diff.ts`, `summary.ts` | Sheet naming, layout/signature, diff, Summary projection, batched sync engine |
 | `lib/dashboard-stats.ts` | Dashboard pure aggregations |
 | `lib/campaign-visibility.ts` | Active / inactive / archived rules |
 

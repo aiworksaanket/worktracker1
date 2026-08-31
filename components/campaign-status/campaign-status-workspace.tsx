@@ -8,8 +8,11 @@ import {
   exportCampaignStatusExcel,
   loadCampaignStatusSheet,
 } from "@/app/(protected)/campaign-status/actions";
+import type { CampaignStatusSyncState } from "@/app/(protected)/campaign-status/actions";
 import { CampaignStatusLegend } from "@/components/campaign-status/status-legend";
+import { SheetSyncPanel } from "@/components/campaign-status/sheet-sync-panel";
 import { CampaignStatusSheetBlock } from "@/components/campaign-status/status-sheet-block";
+import { CampaignStatusSummaryTable } from "@/components/campaign-status/status-summary-table";
 import { EmptyState } from "@/components/empty-state";
 import { InlineAlert } from "@/components/inline-alert";
 import { PageHeader } from "@/components/page-header";
@@ -25,6 +28,10 @@ import {
   groupStatusBlocksIntoLayoutRows,
   type CampaignStatusSheet,
 } from "@/lib/campaign-status";
+import { buildCampaignStatusSummary } from "@/lib/campaign-status/summary";
+
+/** Pseudo tab id for the on-page Summary view (mirrors the Google Sheet). */
+const SUMMARY_TAB_ID = "__summary__";
 
 export type CampaignStatusOption = {
   id: string;
@@ -37,6 +44,8 @@ type Props = {
   initialCampaignId: string | null;
   initialSheet: CampaignStatusSheet | null;
   initialError: string | null;
+  isAdmin: boolean;
+  initialSyncState: CampaignStatusSyncState | null;
 };
 
 /**
@@ -48,13 +57,15 @@ export function CampaignStatusWorkspace({
   initialCampaignId,
   initialSheet,
   initialError,
+  isAdmin,
+  initialSyncState,
 }: Props) {
   const [campaignId, setCampaignId] = useState(
     initialCampaignId ?? campaigns[0]?.id ?? ""
   );
   const [sheet, setSheet] = useState<CampaignStatusSheet | null>(initialSheet);
   const [activeTacticId, setActiveTacticId] = useState<string>(
-    initialSheet?.tabs[0]?.tacticId ?? ""
+    initialSheet && initialSheet.tabs.length > 0 ? SUMMARY_TAB_ID : ""
   );
   const [error, setError] = useState<string | null>(initialError);
   const [isLoading, startLoad] = useTransition();
@@ -77,13 +88,21 @@ export function CampaignStatusWorkspace({
       }
       setSheet(result.sheet);
       setActiveTacticId((current) => {
+        if (current === SUMMARY_TAB_ID) return current;
         if (current && result.sheet.tabs.some((t) => t.tacticId === current)) {
           return current;
         }
-        return result.sheet.tabs[0]?.tacticId ?? "";
+        return result.sheet.tabs.length > 0 ? SUMMARY_TAB_ID : "";
       });
     });
   }, []);
+
+  const isSummaryActive = activeTacticId === SUMMARY_TAB_ID;
+
+  const summary = useMemo(
+    () => (sheet ? buildCampaignStatusSummary(sheet) : null),
+    [sheet]
+  );
 
   const activeTab = useMemo(
     () => sheet?.tabs.find((t) => t.tacticId === activeTacticId) ?? null,
@@ -184,6 +203,19 @@ export function CampaignStatusWorkspace({
           </div>
         </div>
 
+        {campaignId ? (
+          <SheetSyncPanel
+            key={campaignId}
+            campaignId={campaignId}
+            isAdmin={isAdmin}
+            initialState={
+              campaignId === initialCampaignId
+                ? initialSyncState ?? undefined
+                : undefined
+            }
+          />
+        ) : null}
+
         {error ? <InlineAlert variant="error">{error}</InlineAlert> : null}
 
         {!campaignId ? (
@@ -207,6 +239,13 @@ export function CampaignStatusWorkspace({
                 Tactic
               </span>
               <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={filterButtonVariants({ active: isSummaryActive })}
+                  onClick={() => setActiveTacticId(SUMMARY_TAB_ID)}
+                >
+                  Summary
+                </button>
                 {sheet.tabs.map((tab) => (
                   <button
                     key={tab.tacticId}
@@ -222,26 +261,37 @@ export function CampaignStatusWorkspace({
               </div>
             </div>
 
-            <CampaignStatusLegend />
+            {isSummaryActive ? (
+              summary ? (
+                <CampaignStatusSummaryTable
+                  summary={summary}
+                  campaignName={sheet.campaignName}
+                />
+              ) : null
+            ) : (
+              <>
+                <CampaignStatusLegend />
 
-            {activeTab ? (
-              <div className="flex flex-col gap-5">
-                {layoutRows.map((row) => (
-                  <div
-                    key={row.key}
-                    className="flex items-start gap-4 overflow-x-auto pb-1 [scrollbar-gutter:stable]"
-                  >
-                    {row.blocks.map((block) => (
-                      <CampaignStatusSheetBlock
-                        key={block.id}
-                        block={block}
-                        className="w-max max-w-none shrink-0"
-                      />
+                {activeTab ? (
+                  <div className="flex flex-col gap-5">
+                    {layoutRows.map((row) => (
+                      <div
+                        key={row.key}
+                        className="flex items-start gap-4 overflow-x-auto pb-1 [scrollbar-gutter:stable]"
+                      >
+                        {row.blocks.map((block) => (
+                          <CampaignStatusSheetBlock
+                            key={block.id}
+                            block={block}
+                            className="w-max max-w-none shrink-0"
+                          />
+                        ))}
+                      </div>
                     ))}
                   </div>
-                ))}
-              </div>
-            ) : null}
+                ) : null}
+              </>
+            )}
           </>
         ) : null}
       </main>

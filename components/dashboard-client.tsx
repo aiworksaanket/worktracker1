@@ -216,7 +216,7 @@ const DASHBOARD_CELL_SUMMARY =
 
 /** Individual card chrome (separate panels, tight grid spacing). */
 const DASHBOARD_CARD =
-  "overflow-hidden rounded-lg border border-border bg-card shadow-sm";
+  "overflow-hidden rounded-xl border border-border bg-card shadow-sm transition-shadow duration-200 hover:shadow-md";
 
 /** Upper summary row + Campaign Pacing band — larger gap separates the two. */
 const DASHBOARD_GRID =
@@ -299,10 +299,10 @@ function KpiBox({
     <div
       className={cn(
         "flex flex-col items-center px-1 py-2 text-center",
-        emphasize && "bg-primary/[0.04]"
+        emphasize && "bg-primary/[0.06]"
       )}
     >
-      <span className="text-xs font-semibold leading-none tracking-wide text-muted-foreground">
+      <span className="text-[10px] font-semibold uppercase leading-none tracking-wider text-muted-foreground">
         {label}
       </span>
       <span
@@ -360,7 +360,7 @@ function CompletionCard({
     >
       <SectionLabel>{title}</SectionLabel>
       <div className="mt-2 flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="grid grid-cols-[1fr_auto_1.1fr] items-center gap-2 pb-2 text-xs font-semibold tracking-wide text-muted-foreground">
+        <div className="grid grid-cols-[1fr_auto_1.1fr] items-center gap-2 px-1.5 pb-2 text-xs font-semibold tracking-wide text-muted-foreground">
           <span>{colHead}</span>
           <span className="whitespace-nowrap text-right">Live / Total</span>
           <span className="text-right">Done</span>
@@ -369,7 +369,7 @@ function CompletionCard({
           {rows.map((r) => (
             <div
               key={r.name}
-              className="grid min-h-9 flex-1 grid-cols-[1fr_auto_1.1fr] items-center gap-2 border-t border-border/60 py-2"
+              className="grid min-h-9 flex-1 grid-cols-[1fr_auto_1.1fr] items-center gap-2 rounded-md border-t border-border/60 px-1.5 py-2 transition-colors hover:bg-muted/40"
             >
               <span className="text-xs font-semibold text-foreground">{r.name}</span>
               <span className="whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground">

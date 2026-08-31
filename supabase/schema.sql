@@ -1347,3 +1347,51 @@ create index if not exists idx_campaigns_status_type
 create index if not exists idx_campaign_structures_campaign_id
   on public.campaign_structures (campaign_id);
 
+-- =============================================================================
+-- CAMPAIGN STATUS -> GOOGLE SHEETS SYNC (2026-08-31)
+-- Per-campaign spreadsheet mapping + sync state. Additive + idempotent.
+-- The Google Sheet is a client-facing OUTPUT; Tracker stays the source of
+-- truth. See migration 20260831120000_campaign_status_sheets.sql.
+-- =============================================================================
+
+create table if not exists public.campaign_status_sheets (
+  id                  uuid primary key default gen_random_uuid(),
+  campaign_id         uuid not null unique
+                        references public.campaigns (id) on delete cascade,
+  spreadsheet_id      text not null,
+  spreadsheet_url     text,
+  structure_signature text,
+  last_synced_at      timestamptz,
+  last_sync_status    text not null default 'never',
+  last_sync_error     text,
+  created_by          uuid references public.profiles (id) on delete set null,
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz not null default now(),
+  constraint campaign_status_sheets_last_sync_status_check
+    check (last_sync_status in ('never', 'pending', 'success', 'failed'))
+);
+
+comment on table public.campaign_status_sheets is
+  'Per-campaign Google Sheet mapping + sync state for the Campaign Status live sync. The sheet is a client-facing OUTPUT; Tracker remains the status source of truth.';
+
+drop trigger if exists set_campaign_status_sheets_updated_at
+  on public.campaign_status_sheets;
+create trigger set_campaign_status_sheets_updated_at
+  before update on public.campaign_status_sheets
+  for each row execute function public.set_updated_at();
+
+alter table public.campaign_status_sheets enable row level security;
+
+drop policy if exists "Authenticated can read campaign_status_sheets"
+  on public.campaign_status_sheets;
+create policy "Authenticated can read campaign_status_sheets"
+  on public.campaign_status_sheets for select to authenticated using (true);
+
+drop policy if exists "Admins can manage campaign_status_sheets"
+  on public.campaign_status_sheets;
+drop policy if exists "Authenticated can manage campaign_status_sheets"
+  on public.campaign_status_sheets;
+create policy "Authenticated can manage campaign_status_sheets"
+  on public.campaign_status_sheets for all to authenticated
+  using (true) with check (true);
+

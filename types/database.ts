@@ -267,6 +267,33 @@ export type PacingSyncRun = {
   triggered_by: string | null;
 };
 
+/** Sync state for a Campaign Status "never | pending | success | failed". */
+export type CampaignStatusSheetSyncStatus =
+  | "never"
+  | "pending"
+  | "success"
+  | "failed";
+
+/**
+ * Per-campaign Google Sheet mapping + sync state (campaign_status_sheets).
+ * The sheet is a client-facing OUTPUT; Tracker remains the status source of
+ * truth. `structure_signature` is the hash of the Campaign Builder projection
+ * the sheet was last built for — drift triggers the mismatch review flow.
+ */
+export type CampaignStatusSheetRow = {
+  id: string;
+  campaign_id: string;
+  spreadsheet_id: string;
+  spreadsheet_url: string | null;
+  structure_signature: string | null;
+  last_synced_at: string | null;
+  last_sync_status: CampaignStatusSheetSyncStatus;
+  last_sync_error: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 /**
  * Campaign-type summary rollup — one row per pacing view. Computed during
  * sync (lib/pacing-sync/run-sync.ts); the Dashboard reads this table only
@@ -740,6 +767,36 @@ export type Database = {
           over_count?: number;
           last_sync_at?: string | null;
           computed_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_status_sheets: {
+        Row: CampaignStatusSheetRow;
+        Insert: {
+          id?: string;
+          campaign_id: string;
+          spreadsheet_id: string;
+          spreadsheet_url?: string | null;
+          structure_signature?: string | null;
+          last_synced_at?: string | null;
+          last_sync_status?: CampaignStatusSheetSyncStatus;
+          last_sync_error?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_id?: string;
+          spreadsheet_id?: string;
+          spreadsheet_url?: string | null;
+          structure_signature?: string | null;
+          last_synced_at?: string | null;
+          last_sync_status?: CampaignStatusSheetSyncStatus;
+          last_sync_error?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
         };
         Relationships: [];
       };

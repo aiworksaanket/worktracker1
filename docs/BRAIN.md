@@ -105,7 +105,7 @@ flowchart TD
 | `app/(protected)/campaign-types/actions.ts` | `requireAdmin` | CRUD types + `saveCampaignTypeTemplate` |
 | `app/(protected)/tracker/actions.ts` | `requireUser` / `requireAdmin` for campaign status | `updateTrackerItemStatuses`, `updateTrackerGoLiveDates`, `updateCampaignStatus` |
 | `app/(protected)/timeline/actions.ts` | authenticated session | `generateTimeline` (read-only) |
-| `app/(protected)/campaign-status/actions.ts` | `requireUser` | `loadCampaignStatusSheet`, `exportCampaignStatusExcel` (read-only; no cell edits) |
+| `app/(protected)/campaign-status/actions.ts` | `requireUser` (sheet data sync) / `requireAdmin` (create + structure) | `loadCampaignStatusSheet`, `exportCampaignStatusExcel` (read-only), `createCampaignStatusSheet`, `syncCampaignStatusSheet`, `getCampaignStatusSyncState`, `getCampaignStatusStructureDiff`, `applyCampaignStatusStructureSync` |
 | `app/(protected)/settings/actions.ts` | `requireAdmin` | `setPacingViewLabel`, `setPacingViewShowPacing`, `setCampaignIncludeTacticSummary`, `setCampaignIncludeEvergreen` |
 | `app/(protected)/pacing/actions.ts` | `requireUser` for sync; `requireAdmin` for connection validate | `syncPacingView`, overview/detail loaders |
 
@@ -149,6 +149,7 @@ Important recent integrity controls:
 | Trigger `trg_prevent_profile_role_change_from_app` | Block role self-escalation from app sessions |
 | CHECK `campaign_tracker_items_status_check` | Only allow valid tracker statuses |
 | Unique names | campaigns, languages, nameplates, campaign types |
+| Table `campaign_status_sheets` | Per-campaign Google Sheet mapping + sync state (additive; unique `campaign_id`) |
 
 See [database.md](./database.md) and [supabase.md](./supabase.md).
 
@@ -201,6 +202,10 @@ Drag in UI accumulates in-memory across region/tactic/campaign switches → Save
 
 ### Campaign Status
 Select campaign → sheet pivots Tracker items into Language × Nameplate grids (tactic tabs). **Read-only** — change dates/status in Tracker. Export Excel → ExcelJS workbook for clients. No duplicate structure tables — see [campaign-status.md](./campaign-status.md).
+
+**Live Google Sheets sync (output only):** the service account creates and owns one client sheet per campaign (title `[TDA] Toyota - {name} | Media - Ads Trafficking Status`), mapped in `campaign_status_sheets` (`campaign_id ↔ spreadsheet_id`). Tracker saves best-effort push status/dates in one batched call; a Sheets failure never rolls back the Tracker. Structure drift (vs stored `structure_signature`) surfaces a non-destructive mismatch review before any structural write. Create + structure sync are admin; data sync is `requireUser`. Gated by `CAMPAIGN_STATUS_SYNC_ENABLED`; needs Sheets + Drive (`drive.file`) scopes. Google Sheets is **never** a source of truth.
+
+**Summary tab (first worksheet):** another projection of Tracker data — no separate table, no stored dates. One row per tactic (`S. No. | Tactics | Assets In-market Timeline`) in the existing tactic order. Display is labeled `Display Banners (Offer)` in Summary only (the tactic tab stays `Offer Display Banners`); other tactics reuse the existing client-facing tab label. `Summary Date(tactic) = MIN(go_live_date)` over all **Live** Tracker items in that tactic (across all regions/sub-regions/nameplates/languages); `Pending` when none are live. Recomputed in the same batch as every data sync (`lib/campaign-status/summary.ts`), created at index 0, reused (never duplicated), and excluded from the structure signature/diff. ITTT/GIAG/Newcomer campaigns also get a **manual** first `Display Banners (Evergreen)` row: defaults to the 1st of the campaign month, has a calendar picker, and the sync **preserves client edits** (only writes the default when the cell is empty). **Date pickers:** Live cells are real dates with a calendar picker; Pending cells show plain "Pending" text with no date validation (a date rule flags "Pending" as invalid) — go-live dates are set in Tracker.
 
 ### Timeline
 Pick filters → `generateTimeline` → builds report in memory from **current live** items + go-live dates (not a mutation). Optional **Tactic Summary**, **Trafficking Status**, and **Evergreen** when enabled per campaign in Settings — order Summary → Trafficking → Evergreen → normal tactics. Default templates from campaign month, editable in preview, never written to Tracker.

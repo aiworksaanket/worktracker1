@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 
-import { loadCampaignStatusSheet } from "@/app/(protected)/campaign-status/actions";
+import {
+  getCampaignStatusSyncState,
+  loadCampaignStatusSheet,
+} from "@/app/(protected)/campaign-status/actions";
 import { CampaignStatusWorkspace } from "@/components/campaign-status/campaign-status-workspace";
+import { isAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import type { Campaign } from "@/types/database";
 
@@ -39,9 +43,11 @@ export default async function CampaignStatusPage({
     options[0]?.id ??
     null;
 
-  const initialLoad = initialCampaignId
-    ? await loadCampaignStatusSheet(initialCampaignId)
-    : null;
+  const [initialLoad, initialSync, admin] = await Promise.all([
+    initialCampaignId ? loadCampaignStatusSheet(initialCampaignId) : null,
+    initialCampaignId ? getCampaignStatusSyncState(initialCampaignId) : null,
+    isAdmin(),
+  ]);
 
   return (
     <CampaignStatusWorkspace
@@ -50,6 +56,10 @@ export default async function CampaignStatusPage({
       initialSheet={initialLoad?.ok ? initialLoad.sheet : null}
       initialError={
         initialLoad && !initialLoad.ok ? initialLoad.error : null
+      }
+      isAdmin={admin}
+      initialSyncState={
+        initialSync && initialSync.ok ? initialSync.state : null
       }
     />
   );

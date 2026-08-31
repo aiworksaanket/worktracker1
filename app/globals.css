@@ -74,8 +74,8 @@
   --accent: #e6e8ea;
   --accent-foreground: #191c1e;
   --destructive: #ba1a1a;
-  --border: #c6c6cd;
-  --input: #c6c6cd;
+  --border: #d6dbe0;
+  --input: #cbd1d8;
   --ring: #8b0000;
   --chart-1: #8b0000;
   --chart-2: #515f74;
@@ -89,7 +89,7 @@
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #eceef0;
   --sidebar-accent-foreground: #191c1e;
-  --sidebar-border: #c6c6cd;
+  --sidebar-border: #d6dbe0;
   --sidebar-ring: #8b0000;
   /* Semantic status — pacing + pending affordances (deep saturated) */
   --status-under: #c02626;
@@ -117,9 +117,9 @@
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 18%);
+  --ring: oklch(0.58 0.19 25);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -127,12 +127,12 @@
   --chart-5: oklch(0.269 0 0);
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary: oklch(0.52 0.19 25);
   --sidebar-primary-foreground: oklch(0.985 0 0);
   --sidebar-accent: oklch(0.269 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar-border: oklch(1 0 0 / 12%);
+  --sidebar-ring: oklch(0.58 0.19 25);
   --status-under: oklch(0.55 0.21 25);
   --status-on: oklch(0.56 0.16 155);
   --status-over: oklch(0.55 0.17 250);
