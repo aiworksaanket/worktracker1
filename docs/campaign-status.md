@@ -134,7 +134,7 @@ The Campaign Status projection can be synchronized to a **client-facing Google S
 ### Date pickers
 
 - **Live** status cells are written as real dates (`mmm-dd`) with a `DATE_IS_VALID` calendar picker (`showCustomUi`).
-- **Pending** status cells are left **blank** (keeping the pending background band) with the same `DATE_IS_VALID` calendar picker, so the client can pick a date on them too. They carry no `Pending` text — literal text would trip an "invalid date" triangle, whereas a blank cell validates cleanly. Client-entered dates are output-only (not read back into WorkTracker, overwritten on next sync); go-live dates are set in Tracker (the source of truth).
+- **Pending** status cells show plain `Pending` text with **no** date validation. A date picker there would flag the non-date `Pending` value as invalid ("Input must be a valid date"), so validation is intentionally omitted; go-live dates are set in Tracker (the source of truth).
 - The Evergreen summary cell uses the same real-date + picker treatment.
 
 ### Status sync (data-only)
