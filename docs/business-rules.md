@@ -87,6 +87,19 @@ Composite map key: `variantKey(tacticId, variant)` = `"tacticId::variant"`
 
 Tracker items are created as one row per `(nameplate × language)` per structure, all starting at `status = 'pending'`.
 
+### Nameplate Groups
+
+- **Nameplate** = campaign entity (`nameplate_id` everywhere).
+- **Nameplate Group** = org/filter layer only (not a Tracker/Status/Timeline dimension).
+- **Campaign Type → Groups** = which nameplate groups Campaign Builder presents (collapsible checkbox lists).
+- Type with no groups configured → show all library groups plus Unassigned (do not hide the catalog). Dual-list chips only if the library has no groups.
+- Type with groups configured → do not show Unassigned nameplates in Builder.
+- A nameplate in multiple groups is still one `nameplate_id` in the Builder selection.
+- Group membership changes do not rewrite existing campaigns, templates, or tracker items.
+- Deleting a group does not delete nameplates.
+- Removing a nameplate from a group is not nameplate deletion.
+- Group create/rename/delete, membership, and type links are `requireAdmin()`.
+
 ---
 
 ## Work Tracker Status Model
@@ -170,7 +183,7 @@ The Approval Pending column is only rendered when the selected tactic is Social.
 
 - Stored flag: `campaigns.include_tactic_summary` per campaign ID (default OFF).
 - When ON at **Generate** time for an **explicitly selected campaign**, server prepends a Tactic Summary **tactic** first in `TimelineReport.tactics` and sets `TimelineReport.traffickingStatus` (separate block — not a tactic or region).
-- Templates by `campaigns.campaign_type`: **ITTT** (7 tactic lines) or **Newcomer** (4 tactic lines). Unsupported types → no section generated.
+- Templates by `campaigns.campaign_type`: **ITTT / GIAG** (7 tactic lines) or **Newcomer** (4 tactic lines). Unsupported types → no section generated.
 - Month/year/first-day/weekday on the Evergreen Display Banners line use campaign dates (same resolver as Evergreen).
 - **Trafficking Status** lives on `TimelineReport.traffickingStatus` — editable free-form text only. Not a `TacticReport`, not a region block. No Google Sheet URL generation, storage, or validation. Users paste links manually after generation.
 - Validation skips the entire Tactic Summary tactic (blank tactic lines must not trigger date/weekday warnings). Trafficking Status is never validated.

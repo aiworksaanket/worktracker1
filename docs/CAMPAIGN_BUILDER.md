@@ -128,10 +128,11 @@ type LocalRegion = {
 │                                                 │
 │  Languages: [ENG ✓] [FRE ✓] [CHS] [CHT]        │
 │                                                 │
-│  Selected Nameplates  │  Available Nameplates   │
-│  ─────────────────── │ ─────────────────────── │
-│  [Tacoma Gas]         │ [Corolla Gas]           │
-│  [Corolla Gas]        │ [RAV4]                  │
+│  Nameplates (grouped when library groups exist) │
+│  ▶ P&S — 18 Nameplates                          │
+│  ▶ Unassigned — 6 Nameplates                    │
+│  (type links filter which groups appear;        │
+│   dual-list only if the library has no groups)  │
 └─────────────────────────────────────────────────┘
 ```
 

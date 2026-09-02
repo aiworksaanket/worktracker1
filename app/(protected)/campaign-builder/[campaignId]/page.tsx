@@ -7,6 +7,11 @@ import { getGlobalLibraries } from "@/lib/data/libraries";
 import { createClient } from "@/lib/supabase/server";
 import { variantKey } from "@/lib/variants";
 import { buildTacticLangIdsForRegion } from "@/lib/tactic-languages";
+import {
+  fetchAllNameplateGroupViews,
+  fetchNameplateGroupsForCampaignType,
+  resolveBuilderNameplateCatalog,
+} from "@/lib/nameplate-groups";
 import { BuilderWorkspaceLoadingSkeleton } from "@/components/skeletons/page-skeletons";
 import type {
   Campaign,
@@ -101,12 +106,21 @@ export default async function CampaignWorkspacePage({
   }
 
   // ── Round 3: campaign type regions + their lang/nameplate defaults ─────────
-  const { data: typeRegions } = await supabase
-    .from("campaign_type_regions")
-    .select("*")
-    .eq("campaign_type_id", campaignType.id)
-    .order("sort_order", { ascending: true })
-    .returns<CampaignTypeRegion[]>();
+  const [{ data: typeRegions }, typeNameplateGroups, allNameplateGroups] =
+    await Promise.all([
+      supabase
+        .from("campaign_type_regions")
+        .select("*")
+        .eq("campaign_type_id", campaignType.id)
+        .order("sort_order", { ascending: true })
+        .returns<CampaignTypeRegion[]>(),
+      fetchNameplateGroupsForCampaignType(supabase, campaignType.id),
+      fetchAllNameplateGroupViews(supabase),
+    ]);
+  const nameplateCatalog = resolveBuilderNameplateCatalog(
+    typeNameplateGroups,
+    allNameplateGroups
+  );
 
   const regionIds = (typeRegions ?? []).map((r) => r.id);
   const tactics = allTactics;
@@ -185,6 +199,8 @@ export default async function CampaignWorkspacePage({
         allNameplates={allNameplates}
         allTactics={tactics}
         userRole={session?.profile.role ?? "team"}
+        nameplateGroups={nameplateCatalog.groups}
+        restrictNameplatesToTypeGroups={nameplateCatalog.restrictToTypeGroups}
         campaign={{
           id: campaign.id,
           name: campaign.name,

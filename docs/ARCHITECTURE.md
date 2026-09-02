@@ -121,7 +121,8 @@ Campaign Status → Google Sheet is an **output-only, best-effort** flow: the se
 | `lib/validation/*` | Shared validators |
 | `lib/errors/*` | Safe client errors |
 | `lib/logging/*` | Structured server logs |
-| `lib/sync-campaign-structure.ts` | Languages/nameplates/tracker sync |
+| `lib/nameplates.ts` | Available-nameplate filter (optional group allow-list) |
+| `lib/nameplate-groups.ts` | Group views, Unassigned partition, type catalog, Builder picker helpers |
 | `lib/timeline.ts` | Timeline report model |
 | `lib/pacing/*` | Math + rollups |
 | `lib/pacing-sync/*` | Sheets import (read-only) |

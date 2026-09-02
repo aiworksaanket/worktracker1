@@ -14,6 +14,7 @@ import {
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ApplyStructureDialog } from "@/components/apply-structure-dialog";
+import { GroupMembershipChecklist } from "@/components/group-membership-checklist";
 import { Button, filterButtonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -29,7 +30,12 @@ import {
 } from "@/app/(protected)/campaign-types/actions";
 import { generateCampaignStructures, type GenerateNodeInput } from "@/app/(protected)/campaigns/actions";
 import { orderTactics } from "@/lib/campaign-templates";
+import { BuilderNameplatePicker } from "@/components/builder-nameplate-picker";
 import { filterAvailableNameplates, mergeNameplate } from "@/lib/nameplates";
+import {
+  allowedNameplateIdsForType,
+  type NameplateGroupView,
+} from "@/lib/nameplate-groups";
 import { regionHasLanguages } from "@/lib/tactic-languages";
 import {
   DEFAULT_VARIANT,
@@ -152,6 +158,17 @@ type Props = {
   allNameplates: Nameplate[];
   allTactics: Tactic[];
   userRole: "admin" | "team";
+  /**
+   * Groups to present in the Builder picker. Empty = no groups in the library
+   * (legacy dual-list). When `restrictNameplatesToTypeGroups` is true these
+   * are the type-linked groups only.
+   */
+  nameplateGroups?: NameplateGroupView[];
+  /**
+   * True when this campaign type has linked nameplate groups. Hides Unassigned
+   * and limits new selections to those groups.
+   */
+  restrictNameplatesToTypeGroups?: boolean;
   /**
    * When provided, the builder is rendered in Campaign Workspace mode:
    * - Campaign header instead of Campaign Type header
@@ -594,11 +611,30 @@ function NameplatePanel({
   allNameplates,
   selectedIds,
   onMove,
+  onMoveMany,
+  groups,
+  restrictToTypeGroups,
 }: {
   allNameplates: Nameplate[];
   selectedIds: Set<string>;
   onMove: (npId: string, to: "selected" | "available") => void;
+  onMoveMany: (npIds: string[], to: "selected" | "available") => void;
+  groups: NameplateGroupView[];
+  restrictToTypeGroups: boolean;
 }) {
+  if (groups.length > 0) {
+    return (
+      <BuilderNameplatePicker
+        allNameplates={allNameplates}
+        selectedIds={selectedIds}
+        groups={groups}
+        showUnassigned={!restrictToTypeGroups}
+        onMove={onMove}
+        onMoveMany={onMoveMany}
+      />
+    );
+  }
+
   function handleDragEnd(event: DragEndEvent) {
     const { over, active } = event;
     if (!over) return;
@@ -615,12 +651,19 @@ function NameplatePanel({
     return np.audience ? `${np.name} [${np.audience}]` : np.name;
   }
 
-  const available = filterAvailableNameplates(allNameplates, selectedIds);
+  const available = filterAvailableNameplates(
+    allNameplates,
+    selectedIds,
+    allowedNameplateIdsForType(groups)
+  );
 
   const selected = allNameplates.filter((n) => selectedIds.has(n.id));
 
   return (
     <DndContext id="np-dnd" onDragEnd={handleDragEnd}>
+      <p className="text-xs text-muted-foreground">
+        No nameplate groups configured for this type — showing all nameplates.
+      </p>
       <div className="grid grid-cols-2 gap-3">
         <DropZone
           id="npAvailable"
@@ -671,12 +714,17 @@ const AUDIENCES = [
 function QuickCreateNameplate({
   onCreated,
   onClose,
+  groups,
 }: {
   onCreated: (np: Nameplate) => void;
   onClose: () => void;
+  groups: NameplateGroupView[];
 }) {
   const [name, setName] = useState("");
   const [audience, setAudience] = useState("");
+  const [selectedGroupIds, setSelectedGroupIds] = useState<Set<string>>(
+    () => new Set(groups.map((g) => g.id))
+  );
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -694,6 +742,7 @@ function QuickCreateNameplate({
         name: trimmedName,
         category: null,
         audience: audience || null,
+        groupIds: Array.from(selectedGroupIds),
       });
       if (!result.ok) {
         setError(result.error);
@@ -744,6 +793,26 @@ function QuickCreateNameplate({
             ))}
           </select>
         </div>
+        {groups.length > 0 ? (
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-semibold text-muted-foreground">
+              Assign to Group
+            </label>
+            <GroupMembershipChecklist
+              groups={groups}
+              selectedIds={selectedGroupIds}
+              disabled={isPending}
+              onToggle={(id, checked) => {
+                setSelectedGroupIds((prev) => {
+                  const next = new Set(prev);
+                  if (checked) next.add(id);
+                  else next.delete(id);
+                  return next;
+                });
+              }}
+            />
+          </div>
+        ) : null}
         {(name || audience) && (
           <p className="text-xs text-muted-foreground">
             Preview:{" "}
@@ -879,6 +948,8 @@ export function CampaignTypeBuilder({
   allNameplates,
   allTactics,
   userRole,
+  nameplateGroups = [],
+  restrictNameplatesToTypeGroups = false,
   campaign,
 }: Props) {
   const router = useRouter();
@@ -1025,20 +1096,31 @@ export function CampaignTypeBuilder({
     markDirty();
   }
 
-  function handleNpMove(npId: string, to: "selected" | "available") {
-    if (!selectedRegionName || !currentCompositeKey) return;
+  function handleNpMoveMany(
+    npIds: string[],
+    to: "selected" | "available"
+  ) {
+    if (!selectedRegionName || !currentCompositeKey || npIds.length === 0) {
+      return;
+    }
     setRegions((prev) =>
       prev.map((r) => {
         if (r.region_name !== selectedRegionName) return r;
         const byKey = new Map(r.tacticNameplateIds);
         const cur = new Set(byKey.get(currentCompositeKey) ?? []);
-        if (to === "selected") cur.add(npId);
-        else cur.delete(npId);
+        for (const npId of npIds) {
+          if (to === "selected") cur.add(npId);
+          else cur.delete(npId);
+        }
         byKey.set(currentCompositeKey, cur);
         return { ...r, tacticNameplateIds: byKey };
       })
     );
     markDirty();
+  }
+
+  function handleNpMove(npId: string, to: "selected" | "available") {
+    handleNpMoveMany([npId], to);
   }
 
   function handleAddRegion(name: string, parent: string | null) {
@@ -1522,6 +1604,7 @@ export function CampaignTypeBuilder({
                           <QuickCreateNameplate
                             onCreated={handleNameplateCreated}
                             onClose={() => setShowQuickCreate(false)}
+                            groups={nameplateGroups}
                           />
                         ) : (
                           <>
@@ -1529,6 +1612,9 @@ export function CampaignTypeBuilder({
                               allNameplates={localNameplates}
                               selectedIds={currentNpIds}
                               onMove={handleNpMove}
+                              onMoveMany={handleNpMoveMany}
+                              groups={nameplateGroups}
+                              restrictToTypeGroups={restrictNameplatesToTypeGroups}
                             />
                             <button
                               type="button"

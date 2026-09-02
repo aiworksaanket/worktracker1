@@ -557,3 +557,72 @@ export async function saveCampaignTypeTemplate(
     return toCaughtActionFailure(error, { action: "saveCampaignTypeTemplate" });
   }
 }
+
+/**
+ * Replace which nameplate groups Campaign Builder offers for this type.
+ * Does not mutate existing campaigns, templates, or nameplate records.
+ */
+export async function setCampaignTypeNameplateGroups(
+  campaignTypeId: string,
+  groupIds: string[]
+): Promise<ActionResult> {
+  try {
+    await requireAdmin();
+    const typeId = requireUuid(campaignTypeId, "campaign type");
+    if (!typeId.ok) return { ok: false, error: typeId.error };
+    const gids = requireUuidList(groupIds, "group");
+    if (!gids.ok) return { ok: false, error: gids.error };
+
+    const supabase = await createClient();
+    const unique = [...new Set(gids.value)];
+
+    const { data: typeRow, error: typeError } = await supabase
+      .from("campaign_types")
+      .select("id")
+      .eq("id", typeId.value)
+      .maybeSingle();
+    if (typeError || !typeRow) {
+      return { ok: false, error: "Campaign type not found." };
+    }
+
+    const { error: delError } = await supabase
+      .from("campaign_type_nameplate_groups")
+      .delete()
+      .eq("campaign_type_id", typeId.value);
+    if (delError) {
+      return failFromDb(
+        delError,
+        { action: "setCampaignTypeNameplateGroups", campaignTypeId: typeId.value },
+        "Failed to update nameplate groups for this campaign type."
+      );
+    }
+
+    if (unique.length > 0) {
+      const { error: insError } = await supabase
+        .from("campaign_type_nameplate_groups")
+        .insert(
+          unique.map((group_id, index) => ({
+            campaign_type_id: typeId.value,
+            group_id,
+            sort_order: index,
+          }))
+        );
+      if (insError) {
+        return failFromDb(
+          insError,
+          { action: "setCampaignTypeNameplateGroups", campaignTypeId: typeId.value },
+          insError.code === "23505"
+            ? "That group is already linked to this campaign type."
+            : "Failed to update nameplate groups for this campaign type."
+        );
+      }
+    }
+
+    revalidatePath(`/campaign-types/${typeId.value}`);
+    revalidatePath("/campaign-builder", "layout");
+    revalidatePath("/campaign-builder/nameplates");
+    return { ok: true };
+  } catch (error) {
+    return toCaughtActionFailure(error, { action: "setCampaignTypeNameplateGroups" });
+  }
+}

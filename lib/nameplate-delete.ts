@@ -65,15 +65,27 @@ async function deleteNameplateCascadeManual(
     return failFromDb(structNpError, ctx, "Failed to remove nameplate from structures.");
   }
 
-  const { error: templateNpError } = await supabase
-    .from("campaign_type_region_tactic_nameplates")
-    .delete()
-    .eq("nameplate_id", nameplateId);
-  if (templateNpError) {
-    return failFromDb(templateNpError, ctx, "Failed to remove nameplate from templates.");
-  }
+    const { error: templateNpError } = await supabase
+      .from("campaign_type_region_tactic_nameplates")
+      .delete()
+      .eq("nameplate_id", nameplateId);
+    if (templateNpError) {
+      return failFromDb(templateNpError, ctx, "Failed to remove nameplate from templates.");
+    }
 
-  const { data: deleted, error: npError } = await supabase
+    const { error: membershipError } = await supabase
+      .from("nameplate_group_members")
+      .delete()
+      .eq("nameplate_id", nameplateId);
+    if (membershipError) {
+      return failFromDb(
+        membershipError,
+        ctx,
+        "Failed to remove nameplate from groups."
+      );
+    }
+
+    const { data: deleted, error: npError } = await supabase
     .from("nameplates")
     .delete()
     .eq("id", nameplateId)

@@ -1,4 +1,5 @@
 import {
+  isGiagCampaignType,
   isItttCampaignType,
   isNewcomerCampaignType,
 } from "@/lib/timeline/evergreen-template";
@@ -40,7 +41,7 @@ export function tacticSummaryLinesForCampaignType(
   if (isNewcomerCampaignType(campaignType)) {
     return TACTIC_SUMMARY_LINES_NEWCOMER;
   }
-  if (isItttCampaignType(campaignType)) {
+  if (isItttCampaignType(campaignType) || isGiagCampaignType(campaignType)) {
     return TACTIC_SUMMARY_LINES_ITTT;
   }
   return null;

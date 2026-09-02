@@ -42,6 +42,9 @@ erDiagram
 | `regions` | Optional global list (structures use text names) | unique `name` |
 | `languages` | Language codes | unique `code` |
 | `nameplates` | Ad nameplates | unique `name` |
+| `nameplate_groups` | Org buckets for Builder filtering | unique `name` |
+| `nameplate_group_members` | Nameplate ↔ group | PK `(group_id, nameplate_id)` |
+| `campaign_type_nameplate_groups` | Type ↔ group (Builder catalog) | PK `(campaign_type_id, group_id)` |
 
 ### Campaign types (templates)
 
@@ -52,6 +55,7 @@ erDiagram
 | `campaign_type_region_tactic_languages` | Default languages per region/tactic/variant |
 | `campaign_type_region_tactic_nameplates` | Default nameplates per region/tactic/variant |
 | `campaign_type_region_languages` | Legacy region-wide languages (cleared on modern saves) |
+| `campaign_type_nameplate_groups` | Which nameplate groups this type offers in Builder |
 
 ### Campaigns & generated structures
 

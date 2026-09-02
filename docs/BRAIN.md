@@ -91,7 +91,7 @@ flowchart TD
 | Campaign Status | `/campaign-status` | Client spreadsheet from Tracker + Excel export |
 | Campaign Builder | `/campaign-builder`, `/campaign-builder/[campaignId]` | Templates + generate |
 | Campaign Types | `/campaign-types`, `/campaign-types/[id]` | Type library / template editor |
-| Nameplates | `/campaign-builder/nameplates` | Global nameplate library |
+| Nameplates | `/campaign-builder/nameplates` | Global nameplate library + **Nameplate Groups** (org/filter layer) |
 | Settings | `/settings` | Admin config hub — subsections per product area |
 | Home | `/` | Redirects into app shell / dashboard |
 
@@ -102,7 +102,8 @@ flowchart TD
 | File | Auth | Main exports |
 |---|---|---|
 | `app/(protected)/campaigns/actions.ts` | mostly `requireAdmin` | `createCampaign`, `generateCampaignStructures`, nameplate/language helpers, deletes |
-| `app/(protected)/campaign-types/actions.ts` | `requireAdmin` | CRUD types + `saveCampaignTypeTemplate` |
+| `app/(protected)/campaign-builder/nameplates/actions.ts` | `requireAdmin` | Nameplate group CRUD + memberships |
+| `app/(protected)/campaign-types/actions.ts` | `requireAdmin` | CRUD types + `saveCampaignTypeTemplate` + `setCampaignTypeNameplateGroups` |
 | `app/(protected)/tracker/actions.ts` | `requireUser` / `requireAdmin` for campaign status | `updateTrackerItemStatuses`, `updateTrackerGoLiveDates`, `updateCampaignStatus` |
 | `app/(protected)/timeline/actions.ts` | authenticated session | `generateTimeline` (read-only) |
 | `app/(protected)/campaign-status/actions.ts` | `requireUser` (sheet data sync) / `requireAdmin` (create + structure) | `loadCampaignStatusSheet`, `exportCampaignStatusExcel` (read-only), `createCampaignStatusSheet`, `syncCampaignStatusSheet`, `getCampaignStatusSyncState`, `getCampaignStatusStructureDiff`, `applyCampaignStatusStructureSync` |
@@ -148,8 +149,9 @@ Important recent integrity controls:
 |---|---|
 | Trigger `trg_prevent_profile_role_change_from_app` | Block role self-escalation from app sessions |
 | CHECK `campaign_tracker_items_status_check` | Only allow valid tracker statuses |
-| Unique names | campaigns, languages, nameplates, campaign types |
+| Unique names | campaigns, languages, nameplates, campaign types, nameplate groups |
 | Table `campaign_status_sheets` | Per-campaign Google Sheet mapping + sync state (additive; unique `campaign_id`) |
+| Tables `nameplate_groups`, `nameplate_group_members`, `campaign_type_nameplate_groups` | Org/filter layer for Builder nameplate selection; not part of operational structure |
 
 See [database.md](./database.md) and [supabase.md](./supabase.md).
 
@@ -196,6 +198,9 @@ Details: [security.md](./security.md)
 
 ### Generate structures
 Builder UI → `generateCampaignStructures` → upsert structures → sync children → prune removed nodes.
+
+### Nameplate Groups
+Nameplate Groups organize the global library so Campaign Builder does not show one giant list. **Nameplate** remains the operational entity (`nameplate_id` on structures, tracker, status, timeline). **Group** is membership metadata only — a selection/filtering layer, not a structure level (`Region → Sub-region → Tactic → Nameplate → Language`). **Campaign Type → Groups** filters which groups Builder shows. A type with **no groups linked** still presents **all library groups** (plus Unassigned) as collapsible lists so every nameplate stays selectable. Dual-list chips appear only if the library has no groups. Unassigned is hidden once the type has linked groups. Nameplates already on a campaign stay visible when editing even if they left a group. Changing groups never rewrites existing campaigns. Admin-only: create/rename/delete groups, memberships, and type links (`requireAdmin()`).
 
 ### Update tracker
 Drag in UI accumulates in-memory across region/tactic/campaign switches → Save confirmation summary → `updateTrackerItemStatuses` (sets/clears `go_live_date` when entering/leaving live). Leaving Tracker (not in-module navigation) warns about unsaved changes.

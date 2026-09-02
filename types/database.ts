@@ -81,6 +81,30 @@ export type Nameplate = {
   created_at: string;
 };
 
+/** Organizational bucket for nameplates. Not part of campaign structure. */
+export type NameplateGroup = {
+  id: string;
+  name: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+};
+
+/** Many-to-many membership of a nameplate in a group. */
+export type NameplateGroupMember = {
+  group_id: string;
+  nameplate_id: string;
+  created_at: string;
+};
+
+/** Which nameplate groups a campaign type offers in Campaign Builder. */
+export type CampaignTypeNameplateGroup = {
+  campaign_type_id: string;
+  group_id: string;
+  sort_order: number;
+  created_at: string;
+};
+
 /** A campaign type (P&S, ITTT, Newcomer, …). */
 export type CampaignType = {
   id: string;
@@ -428,6 +452,54 @@ export type Database = {
           category?: string | null;
           audience?: string | null;
           active?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      nameplate_groups: {
+        Row: NameplateGroup;
+        Insert: {
+          id?: string;
+          name: string;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      nameplate_group_members: {
+        Row: NameplateGroupMember;
+        Insert: {
+          group_id: string;
+          nameplate_id: string;
+          created_at?: string;
+        };
+        Update: {
+          group_id?: string;
+          nameplate_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_type_nameplate_groups: {
+        Row: CampaignTypeNameplateGroup;
+        Insert: {
+          campaign_type_id: string;
+          group_id: string;
+          sort_order?: number;
+          created_at?: string;
+        };
+        Update: {
+          campaign_type_id?: string;
+          group_id?: string;
+          sort_order?: number;
           created_at?: string;
         };
         Relationships: [];

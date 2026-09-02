@@ -35,6 +35,11 @@ export function isNewcomerCampaignType(campaignType: string): boolean {
   return campaignType.trim().toLowerCase().includes("newcomer");
 }
 
+/** True when `campaigns.campaign_type` is a GIAG type (e.g. "GIAG SEP"). */
+export function isGiagCampaignType(campaignType: string): boolean {
+  return campaignType.trim().toLowerCase().includes("giag");
+}
+
 /** True when `campaigns.campaign_type` is an ITTT type (not Newcomer). */
 export function isItttCampaignType(campaignType: string): boolean {
   if (isNewcomerCampaignType(campaignType)) return false;

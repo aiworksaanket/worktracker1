@@ -28,6 +28,7 @@ import {
   optionalDateKey,
   requireDateRange,
   requireUuid,
+  requireUuidList,
 } from "@/lib/validation/primitives";
 import type { Campaign, Nameplate } from "@/types/database";
 
@@ -595,6 +596,8 @@ export type QuickCreateNameplateInput = {
   name: string;
   category: string | null;
   audience: string | null;
+  /** Optional group memberships created with the nameplate (not duplicate rows). */
+  groupIds?: string[];
 };
 
 export type QuickCreateNameplateResult =
@@ -653,6 +656,9 @@ export async function quickCreateNameplate(
     const audience = optionalShortText(input?.audience, "Audience");
     if (!audience.ok) return { ok: false, error: audience.error };
 
+    const groupIds = requireUuidList(input?.groupIds ?? [], "group");
+    if (!groupIds.ok) return { ok: false, error: groupIds.error };
+
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("nameplates")
@@ -673,6 +679,25 @@ export async function quickCreateNameplate(
           ? "A nameplate with this name already exists."
           : "Failed to create nameplate."
       );
+    }
+
+    const uniqueGroupIds = [...new Set(groupIds.value)];
+    if (uniqueGroupIds.length > 0) {
+      const { error: memberError } = await supabase
+        .from("nameplate_group_members")
+        .insert(
+          uniqueGroupIds.map((group_id) => ({
+            group_id,
+            nameplate_id: data.id,
+          }))
+        );
+      if (memberError) {
+        return failFromDb(
+          memberError,
+          { action: "quickCreateNameplate", meta: { nameplateId: data.id } },
+          "Nameplate created, but group assignment failed. Assign it from Nameplates."
+        );
+      }
     }
 
     revalidateNameplateLibraryPaths();

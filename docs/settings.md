@@ -90,7 +90,7 @@ campaigns.include_evergreen boolean not null default false
 
 | Campaign type | Lines |
 |---|---|
-| ITTT | Evergreen Display Banners (+ date), Demand Gen, Social, Offer Display, Digital Videos, Offer Cricket Videos, Offer DOOHs & Fantuan Banners |
+| ITTT / GIAG | Evergreen Display Banners (+ date), Demand Gen, Social, Offer Display, Digital Videos, Offer Cricket Videos, Offer DOOHs & Fantuan Banners |
 | Newcomer | Evergreen Display Banners (+ date), Social, Offer Display, Digital Videos |
 | P&S / other | No template — setting has no effect |
 

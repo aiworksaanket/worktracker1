@@ -4,6 +4,7 @@ import type {
   CampaignStatusTab,
 } from "@/lib/campaign-status/types";
 import {
+  isGiagCampaignType,
   isItttCampaignType,
   isNewcomerCampaignType,
 } from "@/lib/timeline/evergreen-template";
@@ -68,6 +69,7 @@ export function isEvergreenSummaryEligible(
   const t = `${campaignType} ${campaignName}`.toLowerCase();
   return (
     isItttCampaignType(campaignType) ||
+    isGiagCampaignType(campaignType) ||
     isNewcomerCampaignType(campaignType) ||
     t.includes("ittt") ||
     t.includes("giag") ||

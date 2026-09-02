@@ -4,7 +4,13 @@ import { getSessionProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { variantKey } from "@/lib/variants";
 import { buildTacticLangIdsForRegion } from "@/lib/tactic-languages";
+import {
+  fetchAllNameplateGroupViews,
+  fetchNameplateGroupsForCampaignType,
+  resolveBuilderNameplateCatalog,
+} from "@/lib/nameplate-groups";
 import { CampaignTypeBuilder } from "@/components/campaign-type-builder";
+import { CampaignTypeNameplateGroupsPanel } from "@/components/campaign-type-nameplate-groups-panel";
 import type {
   CampaignType,
   CampaignTypeRegion,
@@ -31,6 +37,8 @@ export default async function CampaignTypeDetailPage({
     { data: allNameplates },
     { data: allTactics },
     { data: typeRegions },
+    allNameplateGroups,
+    typeNameplateGroups,
   ] = await Promise.all([
     supabase
       .from("campaign_types")
@@ -62,6 +70,8 @@ export default async function CampaignTypeDetailPage({
       .eq("campaign_type_id", id)
       .order("sort_order", { ascending: true })
       .returns<CampaignTypeRegion[]>(),
+    fetchAllNameplateGroupViews(supabase),
+    fetchNameplateGroupsForCampaignType(supabase, id),
   ]);
 
   if (!campaignType) notFound();
@@ -133,16 +143,33 @@ export default async function CampaignTypeDetailPage({
     };
   });
 
+  const nameplateCatalog = resolveBuilderNameplateCatalog(
+    typeNameplateGroups,
+    allNameplateGroups
+  );
+
   return (
-    <div className="h-full flex flex-col">
-      <CampaignTypeBuilder
-        campaignType={campaignType}
-        initialRegions={initialRegions}
-        allLanguages={allLanguages ?? []}
-        allNameplates={allNameplates ?? []}
-        allTactics={tactics}
-        userRole={session?.profile.role ?? "team"}
-      />
+    <div className="h-full flex flex-col overflow-hidden">
+      <div className="shrink-0 px-6 pt-4">
+        <CampaignTypeNameplateGroupsPanel
+          campaignTypeId={campaignType.id}
+          allGroups={allNameplateGroups}
+          selectedGroupIds={typeNameplateGroups.map((g) => g.id)}
+          isAdmin={session?.profile.role === "admin"}
+        />
+      </div>
+      <div className="min-h-0 flex-1">
+        <CampaignTypeBuilder
+          campaignType={campaignType}
+          initialRegions={initialRegions}
+          allLanguages={allLanguages ?? []}
+          allNameplates={allNameplates ?? []}
+          allTactics={tactics}
+          userRole={session?.profile.role ?? "team"}
+          nameplateGroups={nameplateCatalog.groups}
+          restrictNameplatesToTypeGroups={nameplateCatalog.restrictToTypeGroups}
+        />
+      </div>
     </div>
   );
 }
