@@ -22,14 +22,17 @@ import {
   requireCampaignTypeName,
   requireEntityName,
   requireLanguageCode,
+  requireRegionNameList,
   validateGenerateNode,
 } from "@/lib/validation/domain";
 import {
   optionalDateKey,
+  requireBoolean,
   requireDateRange,
   requireUuid,
   requireUuidList,
 } from "@/lib/validation/primitives";
+import { loadCampaignReportingStream } from "@/lib/campaign-reporting-streams";
 import type { Campaign, Nameplate } from "@/types/database";
 
 /** Standard Server Action result — kept local so "use server" exports stay concrete. */
@@ -704,5 +707,208 @@ export async function quickCreateNameplate(
     return { ok: true, nameplate: data };
   } catch (error) {
     return toCaughtActionFailure(error, { action: "quickCreateNameplate" });
+  }
+}
+
+export type SaveReportingStreamInput = {
+  campaignId: string;
+  enabled: boolean;
+  name: string;
+  languageIds: string[];
+  regionNames: string[];
+  tacticIds: string[];
+  nameplateIds: string[];
+};
+
+/** Save festive/cultural Timeline reporting config. Does not touch Tracker. */
+export async function saveCampaignReportingStream(
+  input: SaveReportingStreamInput
+): Promise<ActionResult> {
+  try {
+    await requireAdmin();
+
+    const campaignId = requireUuid(input?.campaignId, "campaign");
+    if (!campaignId.ok) return { ok: false, error: campaignId.error };
+
+    const enabled = requireBoolean(input?.enabled, "Festive / Cultural Ads");
+    if (!enabled.ok) return { ok: false, error: enabled.error };
+
+    const languageIds = requireUuidList(input?.languageIds ?? [], "language");
+    if (!languageIds.ok) return { ok: false, error: languageIds.error };
+
+    const regionNames = requireRegionNameList(input?.regionNames ?? []);
+    if (!regionNames.ok) return { ok: false, error: regionNames.error };
+
+    const tacticIds = requireUuidList(input?.tacticIds ?? [], "tactic");
+    if (!tacticIds.ok) return { ok: false, error: tacticIds.error };
+
+    const nameplateIds = requireUuidList(input?.nameplateIds ?? [], "nameplate");
+    if (!nameplateIds.ok) return { ok: false, error: nameplateIds.error };
+
+    let nameValue = "";
+    if (enabled.value) {
+      const name = requireEntityName(input?.name, "Festive / Cultural name");
+      if (!name.ok) return { ok: false, error: name.error };
+      nameValue = name.value;
+      if (languageIds.value.length === 0) {
+        return {
+          ok: false,
+          error: "Select at least one language for Festive / Cultural Ads.",
+        };
+      }
+    } else {
+      const trimmed =
+        typeof input?.name === "string" ? input.name.trim() : "";
+      if (trimmed) {
+        const name = requireEntityName(trimmed, "Festive / Cultural name");
+        if (!name.ok) return { ok: false, error: name.error };
+        nameValue = name.value;
+      }
+    }
+
+    const supabase = await createClient();
+    const existing = await loadCampaignReportingStream(
+      supabase,
+      campaignId.value
+    );
+
+    if (!enabled.value && !existing.id && !nameValue) {
+      return { ok: true };
+    }
+
+    const persistedName = nameValue || existing.name;
+    if (!persistedName) {
+      return { ok: false, error: "Festive / Cultural name is required." };
+    }
+
+    let streamId = existing.id;
+    if (streamId) {
+      const { error } = await supabase
+        .from("campaign_reporting_streams")
+        .update({
+          name: persistedName,
+          enabled: enabled.value,
+        })
+        .eq("id", streamId);
+      if (error) {
+        return failFromDb(
+          error,
+          { action: "saveCampaignReportingStream" },
+          "Failed to save Festive / Cultural Ads."
+        );
+      }
+    } else {
+      const { data, error } = await supabase
+        .from("campaign_reporting_streams")
+        .insert({
+          campaign_id: campaignId.value,
+          name: persistedName,
+          enabled: enabled.value,
+          sort_order: 0,
+        })
+        .select("id")
+        .single();
+      if (error || !data) {
+        return failFromDb(
+          error,
+          { action: "saveCampaignReportingStream" },
+          "Failed to save Festive / Cultural Ads."
+        );
+      }
+      streamId = data.id;
+    }
+
+    const streamKey = streamId!;
+    const saveFail = "Failed to save Festive / Cultural Ads.";
+
+    const { error: delLang } = await supabase
+      .from("campaign_reporting_stream_languages")
+      .delete()
+      .eq("stream_id", streamKey);
+    if (delLang) {
+      return failFromDb(delLang, { action: "saveCampaignReportingStream" }, saveFail);
+    }
+    if (languageIds.value.length > 0) {
+      const { error } = await supabase
+        .from("campaign_reporting_stream_languages")
+        .insert(
+          languageIds.value.map((language_id) => ({
+            stream_id: streamKey,
+            language_id,
+          }))
+        );
+      if (error) {
+        return failFromDb(error, { action: "saveCampaignReportingStream" }, saveFail);
+      }
+    }
+
+    const { error: delReg } = await supabase
+      .from("campaign_reporting_stream_regions")
+      .delete()
+      .eq("stream_id", streamKey);
+    if (delReg) {
+      return failFromDb(delReg, { action: "saveCampaignReportingStream" }, saveFail);
+    }
+    if (regionNames.value.length > 0) {
+      const { error } = await supabase
+        .from("campaign_reporting_stream_regions")
+        .insert(
+          regionNames.value.map((region_name) => ({
+            stream_id: streamKey,
+            region_name,
+          }))
+        );
+      if (error) {
+        return failFromDb(error, { action: "saveCampaignReportingStream" }, saveFail);
+      }
+    }
+
+    const { error: delTac } = await supabase
+      .from("campaign_reporting_stream_tactics")
+      .delete()
+      .eq("stream_id", streamKey);
+    if (delTac) {
+      return failFromDb(delTac, { action: "saveCampaignReportingStream" }, saveFail);
+    }
+    if (tacticIds.value.length > 0) {
+      const { error } = await supabase
+        .from("campaign_reporting_stream_tactics")
+        .insert(
+          tacticIds.value.map((tactic_id) => ({
+            stream_id: streamKey,
+            tactic_id,
+          }))
+        );
+      if (error) {
+        return failFromDb(error, { action: "saveCampaignReportingStream" }, saveFail);
+      }
+    }
+
+    const { error: delNp } = await supabase
+      .from("campaign_reporting_stream_nameplates")
+      .delete()
+      .eq("stream_id", streamKey);
+    if (delNp) {
+      return failFromDb(delNp, { action: "saveCampaignReportingStream" }, saveFail);
+    }
+    if (nameplateIds.value.length > 0) {
+      const { error } = await supabase
+        .from("campaign_reporting_stream_nameplates")
+        .insert(
+          nameplateIds.value.map((nameplate_id) => ({
+            stream_id: streamKey,
+            nameplate_id,
+          }))
+        );
+      if (error) {
+        return failFromDb(error, { action: "saveCampaignReportingStream" }, saveFail);
+      }
+    }
+
+    revalidatePath(`/campaign-builder/${campaignId.value}`);
+    revalidatePath("/timeline");
+    return { ok: true };
+  } catch (error) {
+    return toCaughtActionFailure(error, { action: "saveCampaignReportingStream" });
   }
 }

@@ -8,13 +8,21 @@ import { createClient } from "@/lib/supabase/server";
 import { buildEvergreenReport } from "@/lib/timeline/evergreen-generator";
 import { resolveEvergreenRegionLabels } from "@/lib/timeline/evergreen-regions";
 import {
+  isFestiveReportingActive,
+  itemMatchesFestiveScope,
+  loadCampaignReportingStream,
+} from "@/lib/campaign-reporting-streams";
+import {
+  buildFestiveTacticSummaryReport,
   buildTacticSummaryReport,
   buildTraffickingStatusBlock,
 } from "@/lib/timeline/tactic-summary-generator";
 import {
   buildTimelineReport,
+  festiveTacticTitleSuffix,
   formatCampaignLabelWithYear,
   headingScopeKey,
+  interleaveRegularAndFestiveTactics,
   languageSortRank,
   nameplateLangConfigKey,
   resolveCampaignYear,
@@ -30,6 +38,8 @@ import {
   type TimelineReport,
   type TraffickingStatusBlock,
 } from "@/lib/timeline";
+import { isEvergreenTitle } from "@/lib/timeline/render-sections";
+import { isTacticSummaryTitle } from "@/lib/timeline/tactic-summary-template";
 import { requireCampaignTypeName } from "@/lib/validation/domain";
 import {
   optionalDateKey,
@@ -74,6 +84,7 @@ type StructureRow = {
   campaign_id: string;
   region_name: string;
   tactic_id: string;
+  variant: string | null;
   tactics: { name: string } | null;
 };
 type ItemRow = {
@@ -221,7 +232,7 @@ export async function generateTimeline(
     // 2. All structures for the in-scope campaigns (region + tactic source).
     const { data: structures, error: structErr } = await supabase
       .from("campaign_structures")
-      .select("id, campaign_id, region_name, tactic_id, tactics(name)")
+      .select("id, campaign_id, region_name, tactic_id, variant, tactics(name)")
       .in("campaign_id", campaignIds)
       .order("region_name", { ascending: true })
       .order("tactic_id", { ascending: true })
@@ -332,35 +343,34 @@ export async function generateTimeline(
       };
     }
 
-    // Coverage per (tactic, leaf region): total items + how many reached status.
-    const coverageMap = new Map<string, Coverage>();
-    for (const it of items ?? []) {
-      const st = structureById.get(it.campaign_structure_id);
-      if (!st) continue;
-      const key = `${st.tactic_id}\u0000${st.region_name}`;
-      let cov = coverageMap.get(key);
-      if (!cov) {
-        cov = { tacticId: st.tactic_id, regionLeaf: st.region_name, total: 0, reached: 0 };
-        coverageMap.set(key, cov);
-      }
-      cov.total += 1;
-      if (it.status === status) cov.reached += 1;
-    }
+    const festiveConfig = campaignId
+      ? await loadCampaignReportingStream(supabase, campaignId)
+      : null;
+    const festiveOn = isFestiveReportingActive(festiveConfig);
 
-    // 4. Filter live items by go_live_date range.
-    let scopedLive = liveItems;
-    if (range.value.startDate) {
-      scopedLive = scopedLive.filter(
-        (it) => it.go_live_date! >= range.value.startDate!
-      );
-    }
-    if (range.value.endDate) {
-      scopedLive = scopedLive.filter(
-        (it) => it.go_live_date! <= range.value.endDate!
-      );
-    }
+    const regularItems = festiveOn
+      ? items.filter((it) => {
+          const st = structureById.get(it.campaign_structure_id);
+          return (
+            !st ||
+            !itemMatchesFestiveScope(it, festiveStructureScope(st), festiveConfig!)
+          );
+        })
+      : items;
+    const festiveItems = festiveOn
+      ? items.filter((it) => {
+          const st = structureById.get(it.campaign_structure_id);
+          return Boolean(
+            st &&
+              itemMatchesFestiveScope(it, festiveStructureScope(st), festiveConfig!)
+          );
+        })
+      : [];
 
-    if (scopedLive.length === 0) {
+    const regularLive = filterLiveByRange(regularItems, status, range.value);
+    const festiveLive = filterLiveByRange(festiveItems, status, range.value);
+
+    if (regularLive.length === 0 && festiveLive.length === 0) {
       return {
         ok: false,
         error:
@@ -368,53 +378,9 @@ export async function generateTimeline(
       };
     }
 
-    // Configured languages per (campaign, tactic, region, nameplate) — display only.
-    const configuredLangsByKey = new Map<string, Set<string>>();
-    for (const it of items) {
-      const st = structureById.get(it.campaign_structure_id);
-      const npName = it.nameplates?.name;
-      const code = it.languages?.code;
-      if (!st || !npName || !code) continue;
-      const key = nameplateLangConfigKey(
-        it.campaign_id,
-        st.tactic_id,
-        st.region_name,
-        npName
-      );
-      if (!configuredLangsByKey.has(key)) configuredLangsByKey.set(key, new Set());
-      configuredLangsByKey.get(key)!.add(code);
-    }
-
-    // 6. Assemble TimelineEvent[] from stored go_live_date values.
-    const events: TimelineEvent[] = [];
-    for (const it of scopedLive) {
-      const st = structureById.get(it.campaign_structure_id);
-      if (!st) continue;
-      const campaign = campaignById.get(it.campaign_id);
-      if (!campaign) continue;
-
-      const regionParents =
-        regionParentsByType.get(campaign.campaign_type) ?? {};
-
-      events.push({
-        trackerItemId: it.id,
-        campaignId: it.campaign_id,
-        campaignName: campaign.name,
-        campaignType: campaign.campaign_type,
-        regionLeaf: st.region_name,
-        regionParent: regionParents[st.region_name] ?? null,
-        tacticId: st.tactic_id,
-        tacticName: st.tactics?.name ?? st.tactic_id,
-        nameplateName: it.nameplates?.name ?? "—",
-        languageCode: it.languages?.code ?? "—",
-        newStatus: status,
-        changedAt: goLiveDateToIso(it.go_live_date!),
-        campaignStructureId: it.campaign_structure_id,
-      });
-    }
-
-    // 7. Campaign label for the title (include year after month when missing).
-    const eventDayKeys = scopedLive.map((it) => it.go_live_date!);
+    const eventDayKeys = [...regularLive, ...festiveLive].map(
+      (it) => it.go_live_date!
+    );
     const onlyCampaign = campaignId
       ? campaignById.get(campaignId)
       : campaigns.length === 1
@@ -423,11 +389,10 @@ export async function generateTimeline(
     const campaignLabel = onlyCampaign
       ? formatCampaignLabelWithYear(
           onlyCampaign.name,
-          resolveCampaignYear(onlyCampaign, eventDayKeys),
+          resolveCampaignYear(onlyCampaign, eventDayKeys)
         )
       : `${campaignType} (All Campaigns)`;
 
-    // Structure siblings per (campaign, tactic, parent) — geography for headings.
     const structureLeavesByKey = buildStructureLeavesByKey(
       structures ?? [],
       campaignById,
@@ -435,46 +400,254 @@ export async function generateTimeline(
       regionOrder
     );
 
-    // Live status per region heading scope — drives "Fully live by" vs "onwards".
-    const headingLiveStatusByKey = buildHeadingLiveStatusByKey(
-      items ?? [],
+    const shared = {
       structureById,
       campaignById,
       regionParentsByType,
-      status
-    );
-
-    const report = buildTimelineReport(events, Array.from(coverageMap.values()), {
-      campaignLabel,
       regionOrder,
-      configuredLangsByKey,
       nameplateOrderByKey,
       structureLeavesByKey,
-      headingLiveStatusByKey,
+      status,
+      campaignLabel,
+    };
+
+    const regularBuilt = buildStreamReport(regularItems, regularLive, shared, {
+      configuredLangsByKey: buildConfiguredLangsByKey(
+        regularItems,
+        structureById
+      ),
     });
+
+    const festiveBuilt =
+      festiveOn && festiveConfig && festiveLive.length > 0
+        ? buildStreamReport(festiveItems, festiveLive, shared, {
+            titleSuffix: festiveTacticTitleSuffix(festiveConfig.name),
+          })
+        : { report: { generatedAt: new Date().toISOString(), tactics: [] }, eventCount: 0 };
+
+    let festiveSummary: TacticReport | null = null;
+    if (festiveOn && festiveConfig && festiveLive.length > 0 && onlyCampaign) {
+      const tacticNameById = new Map<string, string>();
+      for (const st of structureById.values()) {
+        if (st.tactics?.name) tacticNameById.set(st.tactic_id, st.tactics.name);
+      }
+      const festiveTacticNames = festiveConfig.tacticIds
+        .map((id) => tacticNameById.get(id))
+        .filter((n): n is string => Boolean(n));
+      festiveSummary = buildFestiveTacticSummaryReport({
+        campaignName: onlyCampaign.name,
+        campaignType: onlyCampaign.campaign_type,
+        startDate: onlyCampaign.start_date,
+        endDate: onlyCampaign.end_date,
+        streamName: festiveConfig.name,
+        tacticNames: festiveTacticNames,
+      });
+    }
+
+    const interleaved = interleaveRegularAndFestiveTactics(
+      regularBuilt.report.tactics,
+      festiveBuilt.report.tactics
+    );
+
+    let summaryTactics: TacticReport[] = [];
+    let evergreenTactics: TacticReport[] = [];
+    let traffickingStatus: TraffickingStatusBlock | null | undefined =
+      regularBuilt.report.traffickingStatus;
 
     if (campaignId) {
       const campaign = campaignById.get(campaignId);
       if (campaign) {
         const prepended = await buildPrependedSections(supabase, campaign);
-        if (prepended.tactics.length > 0 || prepended.traffickingStatus) {
-          return {
-            ok: true,
-            report: {
-              ...report,
-              traffickingStatus: prepended.traffickingStatus,
-              tactics: [...prepended.tactics, ...report.tactics],
-            },
-            eventCount: events.length,
-          };
+        summaryTactics = prepended.tactics.filter((t) =>
+          isTacticSummaryTitle(t.title)
+        );
+        evergreenTactics = prepended.tactics.filter((t) =>
+          isEvergreenTitle(t.title)
+        );
+        if (prepended.traffickingStatus) {
+          traffickingStatus = prepended.traffickingStatus;
         }
       }
     }
 
-    return { ok: true, report, eventCount: events.length };
+    const tactics = [
+      ...summaryTactics,
+      ...(festiveSummary ? [festiveSummary] : []),
+      ...evergreenTactics,
+      ...interleaved,
+    ];
+
+    return {
+      ok: true,
+      report: {
+        generatedAt: new Date().toISOString(),
+        traffickingStatus,
+        tactics,
+      },
+      eventCount: regularBuilt.eventCount + festiveBuilt.eventCount,
+    };
   } catch (error) {
     return toCaughtActionFailure(error, { action: "generateTimeline" }, "Failed to generate the timeline.");
   }
+}
+
+function festiveStructureScope(st: StructureRow): {
+  region_name: string;
+  tactic_id: string;
+  variant: string | null;
+  tacticName: string | null;
+} {
+  return {
+    region_name: st.region_name,
+    tactic_id: st.tactic_id,
+    variant: st.variant,
+    tacticName: st.tactics?.name ?? null,
+  };
+}
+
+function filterLiveByRange(
+  items: ItemRow[],
+  status: string,
+  range: { startDate: string | null; endDate: string | null }
+): ItemRow[] {
+  let live = items.filter((it) => it.status === status && it.go_live_date);
+  if (range.startDate) {
+    live = live.filter((it) => it.go_live_date! >= range.startDate!);
+  }
+  if (range.endDate) {
+    live = live.filter((it) => it.go_live_date! <= range.endDate!);
+  }
+  return live;
+}
+
+function buildCoverageList(
+  items: ItemRow[],
+  structureById: Map<string, StructureRow>,
+  status: string
+): Coverage[] {
+  const coverageMap = new Map<string, Coverage>();
+  for (const it of items) {
+    const st = structureById.get(it.campaign_structure_id);
+    if (!st) continue;
+    const key = `${st.tactic_id}\u0000${st.region_name}`;
+    let cov = coverageMap.get(key);
+    if (!cov) {
+      cov = { tacticId: st.tactic_id, regionLeaf: st.region_name, total: 0, reached: 0 };
+      coverageMap.set(key, cov);
+    }
+    cov.total += 1;
+    if (it.status === status) cov.reached += 1;
+  }
+  return Array.from(coverageMap.values());
+}
+
+function buildConfiguredLangsByKey(
+  items: ItemRow[],
+  structureById: Map<string, StructureRow>
+): Map<string, Set<string>> {
+  const configuredLangsByKey = new Map<string, Set<string>>();
+  for (const it of items) {
+    const st = structureById.get(it.campaign_structure_id);
+    const npName = it.nameplates?.name;
+    const code = it.languages?.code;
+    if (!st || !npName || !code) continue;
+    const key = nameplateLangConfigKey(
+      it.campaign_id,
+      st.tactic_id,
+      st.region_name,
+      npName
+    );
+    if (!configuredLangsByKey.has(key)) configuredLangsByKey.set(key, new Set());
+    configuredLangsByKey.get(key)!.add(code);
+  }
+  return configuredLangsByKey;
+}
+
+function eventsFromLive(
+  scopedLive: ItemRow[],
+  structureById: Map<string, StructureRow>,
+  campaignById: Map<string, CampaignInScope>,
+  regionParentsByType: Map<string, Record<string, string | null>>,
+  status: string
+): TimelineEvent[] {
+  const events: TimelineEvent[] = [];
+  for (const it of scopedLive) {
+    const st = structureById.get(it.campaign_structure_id);
+    if (!st) continue;
+    const campaign = campaignById.get(it.campaign_id);
+    if (!campaign) continue;
+    const regionParents = regionParentsByType.get(campaign.campaign_type) ?? {};
+    events.push({
+      trackerItemId: it.id,
+      campaignId: it.campaign_id,
+      campaignName: campaign.name,
+      campaignType: campaign.campaign_type,
+      regionLeaf: st.region_name,
+      regionParent: regionParents[st.region_name] ?? null,
+      tacticId: st.tactic_id,
+      tacticName: st.tactics?.name ?? st.tactic_id,
+      nameplateName: it.nameplates?.name ?? "—",
+      languageCode: it.languages?.code ?? "—",
+      newStatus: status,
+      changedAt: goLiveDateToIso(it.go_live_date!),
+      campaignStructureId: it.campaign_structure_id,
+    });
+  }
+  return events;
+}
+
+function buildStreamReport(
+  streamItems: ItemRow[],
+  scopedLive: ItemRow[],
+  shared: {
+    structureById: Map<string, StructureRow>;
+    campaignById: Map<string, CampaignInScope>;
+    regionParentsByType: Map<string, Record<string, string | null>>;
+    regionOrder: Record<string, number>;
+    nameplateOrderByKey: Map<string, number>;
+    structureLeavesByKey: Map<string, string[]>;
+    status: string;
+    campaignLabel: string;
+  },
+  options: {
+    configuredLangsByKey?: Map<string, Set<string>>;
+    titleSuffix?: string;
+  }
+): { report: TimelineReport; eventCount: number } {
+  const events = eventsFromLive(
+    scopedLive,
+    shared.structureById,
+    shared.campaignById,
+    shared.regionParentsByType,
+    shared.status
+  );
+  if (events.length === 0) {
+    return {
+      report: { generatedAt: new Date().toISOString(), tactics: [] },
+      eventCount: 0,
+    };
+  }
+  const headingLiveStatusByKey = buildHeadingLiveStatusByKey(
+    streamItems,
+    shared.structureById,
+    shared.campaignById,
+    shared.regionParentsByType,
+    shared.status
+  );
+  const report = buildTimelineReport(
+    events,
+    buildCoverageList(streamItems, shared.structureById, shared.status),
+    {
+      campaignLabel: shared.campaignLabel,
+      regionOrder: shared.regionOrder,
+      configuredLangsByKey: options.configuredLangsByKey,
+      nameplateOrderByKey: shared.nameplateOrderByKey,
+      structureLeavesByKey: shared.structureLeavesByKey,
+      headingLiveStatusByKey,
+      titleSuffix: options.titleSuffix,
+    }
+  );
+  return { report, eventCount: events.length };
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

@@ -7,6 +7,7 @@ import { getGlobalLibraries } from "@/lib/data/libraries";
 import { createClient } from "@/lib/supabase/server";
 import { variantKey } from "@/lib/variants";
 import { buildTacticLangIdsForRegion } from "@/lib/tactic-languages";
+import { loadCampaignReportingStream } from "@/lib/campaign-reporting-streams";
 import {
   fetchAllNameplateGroupViews,
   fetchNameplateGroupsForCampaignType,
@@ -106,8 +107,12 @@ export default async function CampaignWorkspacePage({
   }
 
   // ── Round 3: campaign type regions + their lang/nameplate defaults ─────────
-  const [{ data: typeRegions }, typeNameplateGroups, allNameplateGroups] =
-    await Promise.all([
+  const [
+    { data: typeRegions },
+    typeNameplateGroups,
+    allNameplateGroups,
+    festiveStream,
+  ] = await Promise.all([
       supabase
         .from("campaign_type_regions")
         .select("*")
@@ -116,6 +121,7 @@ export default async function CampaignWorkspacePage({
         .returns<CampaignTypeRegion[]>(),
       fetchNameplateGroupsForCampaignType(supabase, campaignType.id),
       fetchAllNameplateGroupViews(supabase),
+      loadCampaignReportingStream(supabase, campaignId),
     ]);
   const nameplateCatalog = resolveBuilderNameplateCatalog(
     typeNameplateGroups,
@@ -207,6 +213,7 @@ export default async function CampaignWorkspacePage({
           campaign_type: campaign.campaign_type,
           status: campaign.status,
           structureCount: structureRows?.length ?? 0,
+          festiveStream,
         }}
       />
     </div>

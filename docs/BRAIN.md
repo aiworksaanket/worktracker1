@@ -89,7 +89,7 @@ flowchart TD
 | Tracker | `/tracker`, `/campaigns/[id]/tracker` | Kanban statuses |
 | Timeline | `/timeline` | Read-only report generator |
 | Campaign Status | `/campaign-status` | Client spreadsheet from Tracker + Excel export |
-| Campaign Builder | `/campaign-builder`, `/campaign-builder/[campaignId]` | Templates + generate |
+| Campaign Builder | `/campaign-builder`, `/campaign-builder/[campaignId]` | Templates + generate. Campaign workspace: Regular (default) or Festive / Cultural on the same URL |
 | Campaign Types | `/campaign-types`, `/campaign-types/[id]` | Type library / template editor |
 | Nameplates | `/campaign-builder/nameplates` | Global nameplate library + **Nameplate Groups** (org/filter layer) |
 | Settings | `/settings` | Admin config hub — subsections per product area |
@@ -101,7 +101,7 @@ flowchart TD
 
 | File | Auth | Main exports |
 |---|---|---|
-| `app/(protected)/campaigns/actions.ts` | mostly `requireAdmin` | `createCampaign`, `generateCampaignStructures`, nameplate/language helpers, deletes |
+| `app/(protected)/campaigns/actions.ts` | mostly `requireAdmin` | `createCampaign`, `generateCampaignStructures`, `saveCampaignReportingStream`, nameplate/language helpers, deletes |
 | `app/(protected)/campaign-builder/nameplates/actions.ts` | `requireAdmin` | Nameplate group CRUD + memberships |
 | `app/(protected)/campaign-types/actions.ts` | `requireAdmin` | CRUD types + `saveCampaignTypeTemplate` + `setCampaignTypeNameplateGroups` |
 | `app/(protected)/tracker/actions.ts` | `requireUser` / `requireAdmin` for campaign status | `updateTrackerItemStatuses`, `updateTrackerGoLiveDates`, `updateCampaignStatus` |
@@ -152,6 +152,7 @@ Important recent integrity controls:
 | Unique names | campaigns, languages, nameplates, campaign types, nameplate groups |
 | Table `campaign_status_sheets` | Per-campaign Google Sheet mapping + sync state (additive; unique `campaign_id`) |
 | Tables `nameplate_groups`, `nameplate_group_members`, `campaign_type_nameplate_groups` | Org/filter layer for Builder nameplate selection; not part of operational structure |
+| Tables `campaign_reporting_streams` + language/region/tactic/nameplate junctions | Timeline festive/cultural reporting streams; not Tracker data |
 
 See [database.md](./database.md) and [supabase.md](./supabase.md).
 
@@ -196,8 +197,8 @@ Details: [security.md](./security.md)
 ### Create campaign
 `CampaignForm` → Server Action `createCampaign` → optional copy of structures/tracker/template seed → open Builder.
 
-### Generate structures
-Builder UI → `generateCampaignStructures` → upsert structures → sync children → prune removed nodes.
+### Festive / Cultural Ads
+Campaign workspace only (`/campaign-builder/[campaignId]`). Regular | Festive / Cultural filter buttons switch sections on that same URL (Regular is default). Admin saves a reporting stream (`saveCampaignReportingStream`): enable, user-entered name, required languages, optional regions/tactics/nameplates (empty = all for those three). Does not create Tracker items or change Generate structures. Copy-from does not copy the stream. Type-wide Timeline generate ignores streams.
 
 ### Nameplate Groups
 Nameplate Groups organize the global library so Campaign Builder does not show one giant list. **Nameplate** remains the operational entity (`nameplate_id` on structures, tracker, status, timeline). **Group** is membership metadata only — a selection/filtering layer, not a structure level (`Region → Sub-region → Tactic → Nameplate → Language`). **Campaign Type → Groups** filters which groups Builder shows. A type with **no groups linked** still presents **all library groups** (plus Unassigned) as collapsible lists so every nameplate stays selectable. Dual-list chips appear only if the library has no groups. Unassigned is hidden once the type has linked groups. Nameplates already on a campaign stay visible when editing even if they left a group. Changing groups never rewrites existing campaigns. Admin-only: create/rename/delete groups, memberships, and type links (`requireAdmin()`).
@@ -213,7 +214,7 @@ Select campaign → sheet pivots Tracker items into Language × Nameplate grids 
 **Summary tab (first worksheet):** another projection of Tracker data — no separate table, no stored dates. One row per tactic (`S. No. | Tactics | Assets In-market Timeline`) in the existing tactic order. Display is labeled `Display Banners (Offer)` in Summary only (the tactic tab stays `Offer Display Banners`); other tactics reuse the existing client-facing tab label. `Summary Date(tactic) = MIN(go_live_date)` over all **Live** Tracker items in that tactic (across all regions/sub-regions/nameplates/languages); `Pending` when none are live. Recomputed in the same batch as every data sync (`lib/campaign-status/summary.ts`), created at index 0, reused (never duplicated), and excluded from the structure signature/diff. ITTT/GIAG/Newcomer campaigns also get a **manual** first `Display Banners (Evergreen)` row: defaults to the 1st of the campaign month, has a calendar picker, and the sync **preserves client edits** (only writes the default when the cell is empty). **Date pickers:** Live cells are real dates with a calendar picker; Pending cells show plain "Pending" text with no date validation (a date rule flags "Pending" as invalid) — go-live dates are set in Tracker.
 
 ### Timeline
-Pick filters → `generateTimeline` → builds report in memory from **current live** items + go-live dates (not a mutation). Optional **Tactic Summary**, **Trafficking Status**, and **Evergreen** when enabled per campaign in Settings — order Summary → Trafficking → Evergreen → normal tactics. Default templates from campaign month. **Edit mode** can add/remove/reorder Summary items, tactics, region lines, and nameplates on the in-memory `TimelineReport` only — Generate again replaces the preview. Copy uses the current edited report. Never written to Tracker.
+Pick filters → `generateTimeline` → builds report in memory from **current live** items + go-live dates (not a mutation). Optional **Tactic Summary**, **Trafficking Status**, and **Evergreen** when enabled per campaign in Settings. With Festive/Cultural on, order is Regular Tactic Summary → Festive Tactic Summary → Trafficking Status → Evergreen → then each tactic as Regular then Festive (DemandGen Regular, DemandGen Festive, Social Regular, Social Festive, …). Festive Social is Animated only (not Story/Reels). Same status engine; Festive language labels stay explicit (no All Lang collapse). Default templates from campaign month. **Edit mode** can add/remove/reorder on the in-memory `TimelineReport` only — Generate again replaces the preview. Copy uses the current edited report. Never written to Tracker.
 
 ### Pacing sync
 Any authenticated user → `syncPacingView` when live sync enabled → reads Sheets → upserts pacing tables. ITTT non-Display rows match the current Eastern Canada month (`{Mon}_Base_*`); Display stays JanDec.

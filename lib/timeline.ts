@@ -214,8 +214,17 @@ function tacticTitleLabel(tacticName: string): string {
   return TACTIC_TITLE[tacticName] ?? tacticName;
 }
 
-function buildTitle(campaignLabel: string, tacticName: string): string {
-  return `${TITLE_PREFIX}${campaignLabel} - ${tacticTitleLabel(tacticName)}${TITLE_SUFFIX}`;
+function buildTitle(
+  campaignLabel: string,
+  tacticName: string,
+  titleSuffix = TITLE_SUFFIX
+): string {
+  return `${TITLE_PREFIX}${campaignLabel} - ${tacticTitleLabel(tacticName)}${titleSuffix}`;
+}
+
+/** Festive/cultural tactic title suffix from the user-entered stream name. */
+export function festiveTacticTitleSuffix(streamName: string): string {
+  return ` - ${streamName} MC Assets In-market Status:`;
 }
 
 /** Client-facing tactic title for a manually added Timeline section. */
@@ -463,6 +472,64 @@ function tacticRank(name: string): number {
   return i === -1 ? TACTIC_ORDER.length : i;
 }
 
+const IN_MARKET_STATUS_TAIL = " MC Assets In-market Status:";
+
+/** Client-facing tactic label from a generated Regular or Festive title. */
+export function tacticLabelFromGeneratedTitle(title: string): string {
+  const tail = title.lastIndexOf(IN_MARKET_STATUS_TAIL);
+  const beforeStatus = tail >= 0 ? title.slice(0, tail) : title;
+  const streamDash = beforeStatus.lastIndexOf(" - ");
+  const withoutStream = streamDash >= 0 ? beforeStatus.slice(0, streamDash) : beforeStatus;
+  const tacticDash = withoutStream.lastIndexOf(" - ");
+  return tacticDash >= 0 ? withoutStream.slice(tacticDash + 3) : withoutStream;
+}
+
+function titleLabelRank(label: string): number {
+  const internal =
+    Object.entries(TACTIC_TITLE).find(([, value]) => value === label)?.[0] ??
+    label;
+  return tacticRank(internal);
+}
+
+/**
+ * Regular tactic, then that tactic's Festive section, in existing tactic order.
+ * Unmatched Festive tactics keep their relative order at the correct rank.
+ */
+export function interleaveRegularAndFestiveTactics(
+  regular: TacticReport[],
+  festive: TacticReport[]
+): TacticReport[] {
+  const labels = new Map<string, { regular: TacticReport[]; festive: TacticReport[] }>();
+  const order: string[] = [];
+
+  function bucket(title: string): { regular: TacticReport[]; festive: TacticReport[] } {
+    const label = tacticLabelFromGeneratedTitle(title);
+    let entry = labels.get(label);
+    if (!entry) {
+      entry = { regular: [], festive: [] };
+      labels.set(label, entry);
+      order.push(label);
+    }
+    return entry;
+  }
+
+  for (const tactic of regular) bucket(tactic.title).regular.push(tactic);
+  for (const tactic of festive) bucket(tactic.title).festive.push(tactic);
+
+  order.sort((a, b) => {
+    const rank = titleLabelRank(a) - titleLabelRank(b);
+    return rank !== 0 ? rank : a.localeCompare(b);
+  });
+
+  const out: TacticReport[] = [];
+  for (const label of order) {
+    const entry = labels.get(label);
+    if (!entry) continue;
+    out.push(...entry.regular, ...entry.festive);
+  }
+  return out;
+}
+
 let idCounter = 0;
 function nextId(prefix: string): string {
   idCounter += 1;
@@ -527,6 +594,8 @@ export function buildTimelineReport(
      * Key: headingScopeKey(...).
      */
     headingLiveStatusByKey?: Map<string, HeadingLiveStatus>;
+    /** Defaults to Regular MC Assets In-market Status. */
+    titleSuffix?: string;
   }
 ): TimelineReport {
   // De-dupe to the latest event per tracker item (an item may go live twice).
@@ -594,7 +663,11 @@ export function buildTimelineReport(
     })
     .map((blocks) => ({
       id: nextId("tac"),
-      title: buildTitle(options.campaignLabel, blocks[0].tacticName),
+      title: buildTitle(
+        options.campaignLabel,
+        blocks[0].tacticName,
+        options.titleSuffix
+      ),
       regions: buildRegionBlocks(blocks, options.regionOrder, {
         structureLeavesByKey: options.structureLeavesByKey,
         headingLiveStatusByKey: options.headingLiveStatusByKey,

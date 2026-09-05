@@ -105,6 +105,41 @@ export type CampaignTypeNameplateGroup = {
   created_at: string;
 };
 
+/** User-named Timeline reporting stream (festive/cultural). Not Tracker data. */
+export type CampaignReportingStream = {
+  id: string;
+  campaign_id: string;
+  name: string;
+  enabled: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CampaignReportingStreamLanguage = {
+  stream_id: string;
+  language_id: string;
+  created_at: string;
+};
+
+export type CampaignReportingStreamRegion = {
+  stream_id: string;
+  region_name: string;
+  created_at: string;
+};
+
+export type CampaignReportingStreamTactic = {
+  stream_id: string;
+  tactic_id: string;
+  created_at: string;
+};
+
+export type CampaignReportingStreamNameplate = {
+  stream_id: string;
+  nameplate_id: string;
+  created_at: string;
+};
+
 /** A campaign type (P&S, ITTT, Newcomer, …). */
 export type CampaignType = {
   id: string;
@@ -869,6 +904,84 @@ export type Database = {
           created_by?: string | null;
           created_at?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_reporting_streams: {
+        Row: CampaignReportingStream;
+        Insert: {
+          id?: string;
+          campaign_id: string;
+          name: string;
+          enabled?: boolean;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_id?: string;
+          name?: string;
+          enabled?: boolean;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_reporting_stream_languages: {
+        Row: CampaignReportingStreamLanguage;
+        Insert: {
+          stream_id: string;
+          language_id: string;
+          created_at?: string;
+        };
+        Update: {
+          stream_id?: string;
+          language_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_reporting_stream_regions: {
+        Row: CampaignReportingStreamRegion;
+        Insert: {
+          stream_id: string;
+          region_name: string;
+          created_at?: string;
+        };
+        Update: {
+          stream_id?: string;
+          region_name?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_reporting_stream_tactics: {
+        Row: CampaignReportingStreamTactic;
+        Insert: {
+          stream_id: string;
+          tactic_id: string;
+          created_at?: string;
+        };
+        Update: {
+          stream_id?: string;
+          tactic_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_reporting_stream_nameplates: {
+        Row: CampaignReportingStreamNameplate;
+        Insert: {
+          stream_id: string;
+          nameplate_id: string;
+          created_at?: string;
+        };
+        Update: {
+          stream_id?: string;
+          nameplate_id?: string;
+          created_at?: string;
         };
         Relationships: [];
       };

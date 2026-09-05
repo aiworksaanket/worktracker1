@@ -96,6 +96,20 @@ export function requireRegionName(raw: unknown): ValidateResult<string> {
   return ok(value);
 }
 
+export function requireRegionNameList(
+  raw: unknown,
+  label = "Regions"
+): ValidateResult<string[]> {
+  if (!Array.isArray(raw)) return err(`Invalid ${label}.`);
+  const out: string[] = [];
+  for (const item of raw) {
+    const parsed = requireRegionName(item);
+    if (!parsed.ok) return parsed;
+    out.push(parsed.value);
+  }
+  return ok(out);
+}
+
 export function requirePacingViewSlug(raw: unknown): ValidateResult<string> {
   const base = requireTrimmed(raw, "Pacing view");
   if (!base.ok) return base;

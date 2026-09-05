@@ -191,10 +191,20 @@ The Approval Pending column is only rendered when the selected tactic is Social.
 - New campaigns default OFF; copy-from does **not** copy the setting.
 - After Generate, Edit mode may add/remove/reorder Summary items and Trafficking Status on the in-memory report only. Generate again replaces those edits. Tracker is never written.
 
+### Festive / Cultural reporting (Campaign Builder)
+
+- Stored on `campaign_reporting_streams` (plus language/region/tactic/nameplate junctions). Not Tracker data. Not Nameplate Groups.
+- Enabled stream requires a user-entered name and **at least one language**. Empty region / tactic / nameplate junctions mean all of that dimension.
+- Timeline **partitions**: items matching the stream appear only in the Festive report. Regular is the complement. Same `buildTimelineReport` / coverage / heading-status helpers; Festive omits `configuredLangsByKey` so languages stay explicit.
+- Festive **Social** includes the **Animated** variant only (not Story/Reels or other Social variants). Festive Tactic Summary labels that line `Social Animated`. Regular Social is unchanged.
+- Report order when Festive is on: Regular Tactic Summary → Festive Tactic Summary → Trafficking Status → Evergreen → each tactic Regular then Festive.
+- Evergreen and Trafficking Status stay Regular / Settings-only. Copy-from does not copy streams. Type-wide generate does not apply streams.
+- Campaign Status / Google Sheets are unchanged.
+
 ### Evergreen (Settings → Campaign Timeline)
 
 - Stored flag: `campaigns.include_evergreen` per campaign ID (default OFF).
-- When ON at **Generate** time for an **explicitly selected campaign**, server prepends an Evergreen **tactic** after Trafficking Status (when Summary ON) or first (when Summary OFF).
+- When ON at **Generate** time for an **explicitly selected campaign**, server prepends an Evergreen **tactic** after Tactic Summary / Trafficking Status (and after Festive Tactic Summary when that stream is on), or first when those sections are off.
 - If nothing is live for that campaign, Evergreen-only report is returned (no error).
 - Not generated for type-wide / multi-campaign generates (no `campaignId`, or multiple campaigns in scope).
 - Month/year for “Live from {Month} 1 ({Weekday})” uses campaign `start_date` / `end_date` first; campaign name is fallback only.

@@ -40,8 +40,9 @@ Parents/order come from `campaign_type_regions`.
 - Moving an item back to pending removes it from future timelines even if it was live before.  
 - Do not add mutations to timeline actions.  
 - History is **not** the primary source for “currently live” — tracker status is.  
-- Optional **Tactic Summary**, **Trafficking Status**, and **Evergreen** are reporting templates — not Tracker data. Order: Summary → Trafficking Status → Evergreen → normal tactics. ITTT / GIAG and Newcomer Summary templates differ; Trafficking Status is a separate editable text field (user pastes sheet links manually).
+- Optional **Tactic Summary**, **Trafficking Status**, and **Evergreen** are reporting templates — not Tracker data. Without Festive: Summary → Trafficking Status → Evergreen → normal tactics. With Festive: Regular Tactic Summary → Festive Tactic Summary → Trafficking Status → Evergreen → each tactic Regular then Festive. ITTT / GIAG and Newcomer Summary templates differ; Trafficking Status is a separate editable text field (user pastes sheet links manually).
 - **Edit mode** can add, remove, and reorder Summary items, full tactics (headline + region + date + nameplates), and Trafficking Status. All of that stays on the in-memory report. Generate rebuilds from Tracker/settings and replaces manual edits.
+- **Festive / Cultural** streams are configured in Campaign Builder (not Settings). When enabled, Timeline **partitions** matching live items out of Regular and stacks Regular Summary, Festive Summary, Evergreen, then paired Regular/Festive tactic sections. Festive Social is **Animated only** (summary line `Social Animated`, not Story/Reels). Status uses the same engine on each item set. Festive rows print selected language codes (not All Lang). Tracker is unchanged.
 - Validation skips empty new rows and free-form status text that is not a structured date label (`Live from` / `Fully live by` / `onwards`).
 
 ---

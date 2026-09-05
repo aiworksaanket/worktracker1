@@ -36,8 +36,8 @@ export function segmentTopSpacing(
 /**
  * Ordered segments for UI and clipboard renderers.
  * Follows `report.tactics` order. Trafficking Status is not a tactic — it
- * is emitted once, immediately after the Tactic Summary block when present,
- * otherwise at the end.
+ * is emitted once after the last consecutive Tactic Summary (Regular, then
+ * Festive when present), otherwise at the end.
  */
 export function timelineRenderSegments(report: TimelineReport): TimelineRenderSegment[] {
   const segments: TimelineRenderSegment[] = [];
@@ -46,10 +46,12 @@ export function timelineRenderSegments(report: TimelineReport): TimelineRenderSe
   for (let index = 0; index < report.tactics.length; index++) {
     const tactic = report.tactics[index];
     segments.push({ kind: "tactic", tactic, tacticIndex: index });
+    const next = report.tactics[index + 1];
     if (
       report.traffickingStatus &&
       !traffickingEmitted &&
-      isTacticSummaryTitle(tactic.title)
+      isTacticSummaryTitle(tactic.title) &&
+      !(next && isTacticSummaryTitle(next.title))
     ) {
       segments.push({ kind: "trafficking", block: report.traffickingStatus });
       traffickingEmitted = true;

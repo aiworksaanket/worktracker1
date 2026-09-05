@@ -29,7 +29,9 @@ import {
   type TemplateRegionInput,
 } from "@/app/(protected)/campaign-types/actions";
 import { generateCampaignStructures, type GenerateNodeInput } from "@/app/(protected)/campaigns/actions";
+import { BuilderFestiveAdsSection } from "@/components/builder-festive-ads-section";
 import { orderTactics } from "@/lib/campaign-templates";
+import type { CampaignReportingStreamConfig } from "@/lib/campaign-reporting-streams";
 import { BuilderNameplatePicker } from "@/components/builder-nameplate-picker";
 import { filterAvailableNameplates, mergeNameplate } from "@/lib/nameplates";
 import {
@@ -146,6 +148,7 @@ export type CampaignContext = {
   status: CampaignStatus;
   /** Number of campaign_structures rows; 0 = not yet generated. */
   structureCount: number;
+  festiveStream?: CampaignReportingStreamConfig;
 };
 
 type Props = {
@@ -956,6 +959,10 @@ export function CampaignTypeBuilder({
   const navigateWithProgress = useNavigateWithProgress();
   const isAdmin = userRole === "admin";
   const isCampaignMode = campaign !== undefined;
+  const [builderSection, setBuilderSection] = useState<"regular" | "festive">(
+    "regular"
+  );
+  const isFestiveSection = isCampaignMode && builderSection === "festive";
 
   const orderedTactics = useMemo(() => orderTactics(allTactics), [allTactics]);
 
@@ -1342,7 +1349,9 @@ export function CampaignTypeBuilder({
                 )}
               </div>
               <p className="text-xs text-muted-foreground">
-                Configure regions, nameplates and languages, then generate the campaign.
+                {isFestiveSection
+                  ? "Configure Festive / Cultural Timeline reporting for this campaign."
+                  : "Configure regions, nameplates and languages, then generate the campaign."}
               </p>
             </>
           ) : (
@@ -1363,57 +1372,89 @@ export function CampaignTypeBuilder({
           )}
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
-          {isDirty && (
-            <span className="text-xs text-muted-foreground italic">
-              Unsaved changes
-            </span>
-          )}
-          {saveSuccess && !isDirty && (
-            <span className="text-xs text-muted-foreground">✓ Saved</span>
-          )}
-          {isAdmin && (
-            <Button
-              variant="outline"
-              onClick={handleSave}
-              disabled={isSaving || !isDirty}
-              size="sm"
-            >
-              {isSaving ? "Saving…" : isCampaignMode ? "Save Configuration" : "Save Template"}
-            </Button>
-          )}
-          {isCampaignMode && isAdmin && (
-            <Button
-              onClick={() => setShowGenerateDialog(true)}
-              disabled={regions.length === 0 || isGenerating}
-              size="sm"
-              className="font-bold"
-            >
-              {isGenerating
-                ? isGenerated
-                  ? "Updating…"
-                  : "Generating…"
-                : isGenerated
-                  ? "Update Structure"
-                  : "Generate Campaign"}
-            </Button>
-          )}
-        </div>
+        {!isFestiveSection ? (
+          <div className="flex items-center gap-3 shrink-0">
+            {isDirty && (
+              <span className="text-xs text-muted-foreground italic">
+                Unsaved changes
+              </span>
+            )}
+            {saveSuccess && !isDirty && (
+              <span className="text-xs text-muted-foreground">✓ Saved</span>
+            )}
+            {isAdmin && (
+              <Button
+                variant="outline"
+                onClick={handleSave}
+                disabled={isSaving || !isDirty}
+                size="sm"
+              >
+                {isSaving ? "Saving…" : isCampaignMode ? "Save Configuration" : "Save Template"}
+              </Button>
+            )}
+            {isCampaignMode && isAdmin && (
+              <Button
+                onClick={() => setShowGenerateDialog(true)}
+                disabled={regions.length === 0 || isGenerating}
+                size="sm"
+                className="font-bold"
+              >
+                {isGenerating
+                  ? isGenerated
+                    ? "Updating…"
+                    : "Generating…"
+                  : isGenerated
+                    ? "Update Structure"
+                    : "Generate Campaign"}
+              </Button>
+            )}
+          </div>
+        ) : null}
       </div>
 
-      {saveError && (
+      {isCampaignMode ? (
+        <div className="shrink-0 border-b border-border bg-card px-6 py-2.5">
+          <div
+            className="flex flex-wrap gap-2"
+            aria-label="Campaign Builder section"
+          >
+            <button
+              type="button"
+              aria-pressed={builderSection === "regular"}
+              className={filterButtonVariants({
+                active: builderSection === "regular",
+              })}
+              onClick={() => setBuilderSection("regular")}
+            >
+              Regular
+            </button>
+            <button
+              type="button"
+              aria-pressed={builderSection === "festive"}
+              className={filterButtonVariants({
+                active: builderSection === "festive",
+              })}
+              onClick={() => setBuilderSection("festive")}
+            >
+              Festive / Cultural
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {!isFestiveSection && saveError ? (
         <div className="shrink-0 bg-destructive/10 border-b border-destructive/20 px-6 py-2">
           <p className="text-xs text-destructive">{saveError}</p>
         </div>
-      )}
-      {generateError && (
+      ) : null}
+      {!isFestiveSection && generateError ? (
         <div className="shrink-0 bg-destructive/10 border-b border-destructive/20 px-6 py-2">
           <p className="text-xs text-destructive">{generateError}</p>
         </div>
-      )}
+      ) : null}
 
-      {/* Body */}
-      <div className="flex flex-1 overflow-hidden">
+      {/* Regular body — stays mounted so unsaved structure edits survive section switches */}
+      <div className="flex flex-1 overflow-hidden" hidden={isFestiveSection}>
         {/* Region Sidebar */}
         <BuilderSidebar
           typeName={campaignType.name}
@@ -1744,8 +1785,43 @@ export function CampaignTypeBuilder({
         </div>
       </div>
 
+      {isCampaignMode && campaign ? (
+        <div
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          hidden={builderSection !== "festive"}
+        >
+          <BuilderFestiveAdsSection
+            campaignId={campaign.id}
+            isAdmin={isAdmin}
+            initial={
+              campaign.festiveStream ?? {
+                id: null,
+                campaignId: campaign.id,
+                name: "",
+                enabled: false,
+                sortOrder: 0,
+                languageIds: [],
+                regionNames: [],
+                tacticIds: [],
+                nameplateIds: [],
+              }
+            }
+            languages={localLanguages}
+            regions={regions.map((r) => ({
+              name: r.region_name,
+              parent: r.parent_region_name,
+            }))}
+            tactics={orderedTactics}
+            nameplates={localNameplates}
+          />
+        </div>
+      ) : null}
+
       {/* Bottom summary bar */}
-      <div className="shrink-0 border-t border-border bg-card px-6 py-3 flex flex-wrap items-center gap-x-8 gap-y-1">
+      <div
+        className="shrink-0 border-t border-border bg-card px-6 py-3 flex flex-wrap items-center gap-x-8 gap-y-1"
+        hidden={isFestiveSection}
+      >
         {(isCampaignMode
           ? [
               ["Regions", topLevelRegionCount],

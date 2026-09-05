@@ -5,7 +5,7 @@ Configure campaign types and generate per-campaign structures + tracker items.
 **Routes:**
 
 - `/campaign-builder` — campaign list by type  
-- `/campaign-builder/[campaignId]` — workspace (template + generate)  
+- `/campaign-builder/[campaignId]` — campaign workspace (Regular by default; Festive / Cultural is a separate section on the same URL)  
 - `/campaign-types/[id]` — type-focused template editor  
 - `/campaign-builder/nameplates` — global nameplates + nameplate groups  
 
@@ -71,6 +71,27 @@ Other tactics use `Regular` only. See `lib/variants.ts`.
 
 ---
 
+## Festive / Cultural Ads
+
+Campaign workspace only — not Settings, not the type template editor.
+
+The campaign workspace has two sections on the same route (`/campaign-builder/[campaignId]`):
+
+- **Regular** (default) — existing campaign structure Builder. Festive configuration is not shown here.
+- **Festive / Cultural** — reporting configuration only (enable, name, languages, optional region/tactic/nameplate scope).
+
+Switch with the Regular | Festive / Cultural filter buttons. No nested `/regular` or `/festive` routes.
+
+- Enable + **name** (required when on) + **at least one language**.
+- Regions, tactics, and nameplates are optional filters (empty = all).
+- Saved with `saveCampaignReportingStream` (`requireAdmin`). Does not write Tracker or structures.
+- Generate / Update Structure does not reset this configuration.
+- Timeline uses this as a reporting-stream filter only. The name is whatever the user types.
+
+See [timeline.md](./TIMELINE.md).
+
+---
+
 ## Related code
 
 | Piece | Location |
@@ -81,6 +102,8 @@ Other tactics use `Regular` only. See `lib/variants.ts`.
 | Group actions | `app/(protected)/campaign-builder/nameplates/actions.ts` |
 | Type ↔ group links | `setCampaignTypeNameplateGroups` in `campaign-types/actions.ts` |
 | Group helpers | `lib/nameplate-groups.ts` |
+| Festive / Cultural section | `components/builder-festive-ads-section.tsx` (dedicated workspace section; Regular | Festive / Cultural filters) |
+| Reporting stream helpers | `lib/campaign-reporting-streams.ts` |
 | Actions | `app/(protected)/campaigns/actions.ts`, `campaign-types/actions.ts` |
 | Sync helper | `lib/sync-campaign-structure.ts` |
 | Prune helper | `lib/region-structure-cleanup.ts` |
