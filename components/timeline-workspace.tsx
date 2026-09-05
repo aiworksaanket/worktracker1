@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogDescription,
@@ -21,6 +22,8 @@ import {
   type TimelineFilters,
 } from "@/app/(protected)/timeline/actions";
 import {
+  buildTacticReportTitle,
+  formatCampaignLabelWithYear,
   newReportId,
   type ReportRegionBlock,
   type ReportRow,
@@ -34,7 +37,14 @@ import {
   type SegmentTopSpacing,
   timelineRenderSegments,
 } from "@/lib/timeline/render-sections";
-import { isTacticSummaryTitle } from "@/lib/timeline/tactic-summary-template";
+import {
+  TACTIC_SUMMARY_TITLE_PREFIX,
+  TACTIC_SUMMARY_TITLE_SUFFIX,
+  TRAFFICKING_STATUS_HEADING,
+  TRAFFICKING_STATUS_TEXT_PREFIX,
+  TRAFFICKING_STATUS_TEXT_SUFFIX,
+  isTacticSummaryTitle,
+} from "@/lib/timeline/tactic-summary-template";
 import { copyReportToClipboard } from "@/lib/timeline-export";
 import {
   validateReport,
@@ -211,6 +221,13 @@ export function TimelineWorkspace({
   // ── Unsaved changes guard ────────────────────────────────────────────────────
   const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
   const [pendingFilters, setPendingFilters] = useState<TimelineFilters | null>(null);
+  const [addTacticOpen, setAddTacticOpen] = useState(false);
+  const [newTacticName, setNewTacticName] = useState("");
+  const [newTacticRegion, setNewTacticRegion] = useState("");
+  const [newTacticStatus, setNewTacticStatus] = useState("");
+  const [newTacticNameplate, setNewTacticNameplate] = useState("");
+  const [newTacticLanguages, setNewTacticLanguages] = useState("");
+  const [newTacticRowDate, setNewTacticRowDate] = useState("");
 
   // ── Update Changes feedback ──────────────────────────────────────────────────
   const [showUpdateDone, setShowUpdateDone] = useState(false);
@@ -343,6 +360,85 @@ export function TimelineWorkspace({
     setCopied(true);
     toast.success("Timeline copied to clipboard");
     setTimeout(() => setCopied(false), 2000);
+  }
+
+  function campaignLabelForEditor(): string {
+    const campaign = campaigns.find((c) => c.id === campaignId);
+    const year = report?.generatedAt
+      ? new Date(report.generatedAt).getFullYear()
+      : new Date().getFullYear();
+    if (!campaign) return "Campaign";
+    return formatCampaignLabelWithYear(campaign.name, year);
+  }
+
+  function resetAddTacticForm() {
+    setNewTacticName("");
+    setNewTacticRegion("");
+    setNewTacticStatus("");
+    setNewTacticNameplate("");
+    setNewTacticLanguages("");
+    setNewTacticRowDate("");
+  }
+
+  function handleAddTactic() {
+    const name = newTacticName.trim();
+    if (!name) return;
+    const heading = newTacticRegion.trim();
+    const dateLabel = newTacticStatus.trim();
+    const nameplate = newTacticNameplate.trim();
+    const languages = newTacticLanguages.trim();
+    const rowDate = newTacticRowDate.trim();
+    const rows: ReportRow[] =
+      nameplate || languages || rowDate
+        ? [
+            {
+              id: newReportId("row"),
+              kind: "item",
+              nameplates: nameplate,
+              languages,
+              date: rowDate,
+            },
+          ]
+        : [];
+    const regions: ReportRegionBlock[] =
+      heading || dateLabel || rows.length > 0
+        ? [
+            {
+              id: newReportId("reg"),
+              heading: heading || "All Regions",
+              dateLabel,
+              rows,
+            },
+          ]
+        : [];
+    mutate((d) => {
+      d.tactics.push({
+        id: newReportId("tac"),
+        title: buildTacticReportTitle(campaignLabelForEditor(), name),
+        regions,
+      });
+    });
+    resetAddTacticForm();
+    setAddTacticOpen(false);
+  }
+
+  function handleAddTacticSummary() {
+    const label = campaignLabelForEditor();
+    mutate((d) => {
+      if (d.tactics.some((t) => isTacticSummaryTitle(t.title))) return;
+      d.tactics.unshift({
+        id: newReportId("tac"),
+        title: `${TACTIC_SUMMARY_TITLE_PREFIX}${label}${TACTIC_SUMMARY_TITLE_SUFFIX}`,
+        regions: [],
+      });
+      if (!d.traffickingStatus) {
+        d.traffickingStatus = {
+          id: newReportId("trf"),
+          label: TRAFFICKING_STATUS_HEADING,
+          text: `${TRAFFICKING_STATUS_TEXT_PREFIX}${label}${TRAFFICKING_STATUS_TEXT_SUFFIX}`,
+        };
+      }
+    });
   }
 
   /** Scroll to and briefly field-highlight the row identified by a validation issue. */
@@ -582,7 +678,9 @@ export function TimelineWorkspace({
                       key={segment.tactic.id}
                       tactic={segment.tactic}
                       tacticIndex={segment.tacticIndex}
+                      tacticCount={report.tactics.length}
                       trafficking={trafficking}
+                      campaignLabel={campaignLabelForEditor()}
                       hasPrevious={hasPrevious}
                       spacing={spacing}
                       isEditing={isEditing}
@@ -616,6 +714,7 @@ export function TimelineWorkspace({
                     key={segment.tactic.id}
                     tactic={segment.tactic}
                     tacticIndex={segment.tacticIndex}
+                    tacticCount={report.tactics.length}
                     hasPrevious={hasPrevious}
                     spacing={spacing}
                     isEditing={isEditing}
@@ -630,6 +729,26 @@ export function TimelineWorkspace({
 
               return nodes;
             })()}
+            {isEditing ? (
+              <div className="mt-8 flex flex-wrap gap-3">
+                {!report.tactics.some((t) => isTacticSummaryTitle(t.title)) ? (
+                  <button
+                    type="button"
+                    onClick={handleAddTacticSummary}
+                    className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                  >
+                    + Add Tactic Summary
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setAddTacticOpen(true)}
+                  className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                >
+                  + Add Tactic
+                </button>
+              </div>
+            ) : null}
           </div>
 
           {/* Copy hint below the report */}
@@ -691,6 +810,82 @@ export function TimelineWorkspace({
               Cancel
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={addTacticOpen}
+        onOpenChange={(open) => {
+          setAddTacticOpen(open);
+          if (!open) resetAddTacticForm();
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add Tactic</DialogTitle>
+            <DialogDescription>
+              Adds a section to this Timeline preview only. Tracker and campaign
+              data are not changed.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3">
+            <Field label="Tactic Name">
+              <Input
+                value={newTacticName}
+                onChange={(e) => setNewTacticName(e.target.value)}
+                placeholder="Digital Videos"
+              />
+            </Field>
+            <Field label="Region / Line">
+              <Input
+                value={newTacticRegion}
+                onChange={(e) => setNewTacticRegion(e.target.value)}
+                placeholder="All Regions"
+              />
+            </Field>
+            <Field label="Timeline / Status">
+              <Input
+                value={newTacticStatus}
+                onChange={(e) => setNewTacticStatus(e.target.value)}
+                placeholder="Live from Sep 10 (Thu)"
+              />
+            </Field>
+            <Field label="Nameplate">
+              <Input
+                value={newTacticNameplate}
+                onChange={(e) => setNewTacticNameplate(e.target.value)}
+                placeholder="CorollaGas"
+              />
+            </Field>
+            <Field label="Languages">
+              <Input
+                value={newTacticLanguages}
+                onChange={(e) => setNewTacticLanguages(e.target.value)}
+                placeholder="ENG, FRE"
+              />
+            </Field>
+            <Field label="Nameplate date">
+              <Input
+                value={newTacticRowDate}
+                onChange={(e) => setNewTacticRowDate(e.target.value)}
+                placeholder="Sep 10 (Thu)"
+              />
+            </Field>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                resetAddTacticForm();
+                setAddTacticOpen(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button onClick={handleAddTactic} disabled={!newTacticName.trim()}>
+              Add Tactic
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
@@ -934,7 +1129,9 @@ function sectionTopClass(hasPrevious: boolean, spacing: SegmentTopSpacing): stri
 function TacticSummarySection({
   tactic,
   tacticIndex,
+  tacticCount,
   trafficking,
+  campaignLabel,
   hasPrevious,
   spacing,
   isEditing,
@@ -943,7 +1140,9 @@ function TacticSummarySection({
 }: {
   tactic: TacticReport;
   tacticIndex: number;
+  tacticCount: number;
   trafficking: TraffickingStatusBlock | null;
+  campaignLabel: string;
   hasPrevious: boolean;
   spacing: SegmentTopSpacing;
   isEditing: boolean;
@@ -952,33 +1151,59 @@ function TacticSummarySection({
 }) {
   return (
     <section className={sectionTopClass(hasPrevious, spacing)}>
-      {isEditing ? (
-        <input
-          value={tactic.title}
-          onChange={(e) =>
-            mutate((d) => {
-              d.tactics[tacticIndex].title = e.target.value;
-            })
-          }
-          className={cn(
-            "w-full bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none font-bold underline underline-offset-2",
-            TIMELINE_TITLE_CLASS,
-            TIMELINE_TITLE_SPACING.compact
-          )}
-        />
-      ) : (
-        <p
-          className={cn(
-            TIMELINE_TITLE_CLASS,
-            TIMELINE_TITLE_SPACING.compact,
-            "text-foreground break-words"
-          )}
-        >
-          {tactic.title}
-        </p>
-      )}
+      <div className="flex flex-wrap items-start gap-2">
+        {isEditing ? (
+          <input
+            value={tactic.title}
+            onChange={(e) =>
+              mutate((d) => {
+                d.tactics[tacticIndex].title = e.target.value;
+              })
+            }
+            className={cn(
+              "min-w-0 flex-1 bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none font-bold underline underline-offset-2",
+              TIMELINE_TITLE_CLASS,
+              TIMELINE_TITLE_SPACING.compact
+            )}
+          />
+        ) : (
+          <p
+            className={cn(
+              TIMELINE_TITLE_CLASS,
+              TIMELINE_TITLE_SPACING.compact,
+              "min-w-0 flex-1 text-foreground break-words"
+            )}
+          >
+            {tactic.title}
+          </p>
+        )}
+        {isEditing ? (
+          <RowControls
+            onUp={
+              tacticIndex > 0
+                ? () => mutate((d) => move(d.tactics, tacticIndex, -1))
+                : undefined
+            }
+            onDown={
+              tacticIndex < tacticCount - 1
+                ? () => mutate((d) => move(d.tactics, tacticIndex, 1))
+                : undefined
+            }
+            onDelete={() =>
+              mutate((d) => {
+                d.tactics.splice(tacticIndex, 1);
+              })
+            }
+          />
+        ) : null}
+      </div>
 
       <div className="flex flex-col gap-1">
+        {tactic.regions.length === 0 && isEditing ? (
+          <p className={cn(TIMELINE_LINE_CLASS, "text-muted-foreground")}>
+            No timeline items
+          </p>
+        ) : null}
         {tactic.regions.map((block, ri) => (
           <SummaryLineView
             key={block.id}
@@ -994,6 +1219,25 @@ function TacticSummarySection({
         ))}
       </div>
 
+      {isEditing ? (
+        <button
+          type="button"
+          onClick={() =>
+            mutate((d) => {
+              d.tactics[tacticIndex].regions.push({
+                id: newReportId("reg"),
+                heading: "New Tactic",
+                dateLabel: "",
+                rows: [],
+              });
+            })
+          }
+          className="mt-2 pl-6 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        >
+          + Add Summary Item
+        </button>
+      ) : null}
+
       {trafficking && (
         <TraffickingStatusLine
           block={trafficking}
@@ -1004,6 +1248,23 @@ function TacticSummarySection({
           embedded
         />
       )}
+      {isEditing && !trafficking ? (
+        <button
+          type="button"
+          onClick={() =>
+            mutate((d) => {
+              d.traffickingStatus = {
+                id: newReportId("trf"),
+                label: TRAFFICKING_STATUS_HEADING,
+                text: `${TRAFFICKING_STATUS_TEXT_PREFIX}${campaignLabel}${TRAFFICKING_STATUS_TEXT_SUFFIX}`,
+              };
+            })
+          }
+          className="mt-3 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        >
+          + Add Trafficking Status
+        </button>
+      ) : null}
     </section>
   );
 }
@@ -1154,6 +1415,13 @@ function TraffickingStatusLine({
             )}
             placeholder="[TDA] Toyota - Campaign - Regional Trafficking Status"
           />
+          <RowControls
+            onDelete={() =>
+              mutate((d) => {
+                d.traffickingStatus = null;
+              })
+            }
+          />
         </div>
       ) : (
         <p className="break-words">
@@ -1174,6 +1442,7 @@ function TraffickingStatusLine({
 function TacticView({
   tactic,
   tacticIndex,
+  tacticCount,
   hasPrevious,
   spacing,
   isEditing,
@@ -1184,6 +1453,7 @@ function TacticView({
 }: {
   tactic: TacticReport;
   tacticIndex: number;
+  tacticCount: number;
   hasPrevious: boolean;
   spacing: SegmentTopSpacing;
   isEditing: boolean;
@@ -1200,26 +1470,46 @@ function TacticView({
 
   return (
     <section className={sectionTopClass(hasPrevious, spacing)}>
-      {/* Title — bold, underlined, larger */}
-      {isEditing ? (
-        <input
-          value={tactic.title}
-          onChange={(e) =>
-            mutate((d) => {
-              d.tactics[tacticIndex].title = e.target.value;
-            })
-          }
-          className={cn(
-            "w-full bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none font-bold underline underline-offset-2",
-            TIMELINE_TITLE_CLASS,
-            titleSpacing,
-          )}
-        />
-      ) : (
-        <p className={cn(TIMELINE_TITLE_CLASS, titleSpacing, "text-foreground break-words")}>
-          {tactic.title}
-        </p>
-      )}
+      <div className="flex flex-wrap items-start gap-2">
+        {isEditing ? (
+          <input
+            value={tactic.title}
+            onChange={(e) =>
+              mutate((d) => {
+                d.tactics[tacticIndex].title = e.target.value;
+              })
+            }
+            className={cn(
+              "min-w-0 flex-1 bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none font-bold underline underline-offset-2",
+              TIMELINE_TITLE_CLASS,
+              titleSpacing,
+            )}
+          />
+        ) : (
+          <p className={cn(TIMELINE_TITLE_CLASS, titleSpacing, "min-w-0 flex-1 text-foreground break-words")}>
+            {tactic.title}
+          </p>
+        )}
+        {isEditing ? (
+          <RowControls
+            onUp={
+              tacticIndex > 0
+                ? () => mutate((d) => move(d.tactics, tacticIndex, -1))
+                : undefined
+            }
+            onDown={
+              tacticIndex < tacticCount - 1
+                ? () => mutate((d) => move(d.tactics, tacticIndex, 1))
+                : undefined
+            }
+            onDelete={() =>
+              mutate((d) => {
+                d.tactics.splice(tacticIndex, 1);
+              })
+            }
+          />
+        ) : null}
+      </div>
 
       <div
         className={cn(
@@ -1227,6 +1517,11 @@ function TacticView({
           isEvergreen ? "gap-1" : "space-y-4"
         )}
       >
+        {tactic.regions.length === 0 && isEditing ? (
+          <p className={cn(TIMELINE_LINE_CLASS, "text-muted-foreground")}>
+            No timeline lines
+          </p>
+        ) : null}
         {tactic.regions.map((block, ri) => (
           <RegionView
             key={block.id}
@@ -1243,6 +1538,25 @@ function TacticView({
           />
         ))}
       </div>
+
+      {isEditing ? (
+        <button
+          type="button"
+          onClick={() =>
+            mutate((d) => {
+              d.tactics[tacticIndex].regions.push({
+                id: newReportId("reg"),
+                heading: "All Regions",
+                dateLabel: "",
+                rows: [],
+              });
+            })
+          }
+          className="mt-2 pl-6 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        >
+          + Add Timeline Line
+        </button>
+      ) : null}
     </section>
   );
 }
@@ -1413,7 +1727,7 @@ function RegionView({
           onClick={addTimelineLine}
           className="pl-[4.5rem] mt-1.5 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground font-normal"
         >
-          + Add Timeline Line
+          + Add Nameplate
         </button>
       )}
     </div>

@@ -182,6 +182,14 @@ export function parseDateStr(
  *  "Jun 12 (Fri)"           → "Jun 12 (Fri)"
  * Returns null when the label is empty or doesn't contain a parseable date.
  */
+function isStructuredRegionDateLabel(label: string): boolean {
+  return (
+    /Fully\s+Live\s+by/i.test(label) ||
+    /Live\s+from/i.test(label) ||
+    /\bonwards\b/i.test(label)
+  );
+}
+
 function extractDateFromLabel(label: string): string | null {
   if (!label.trim()) return null;
   const flb = label.match(/Fully\s+Live\s+by\s+(.+)/i);
@@ -348,7 +356,9 @@ export function validateReport(
       const regionElId = `region-${block.id}`;
 
       // ─── Region-level: validate dateLabel ──────────────────────────────────
-      if (block.dateLabel.trim()) {
+      // Only structured generated labels ("Live from", "Fully live by", "onwards").
+      // Free-form editor text is allowed without weekday errors.
+      if (block.dateLabel.trim() && isStructuredRegionDateLabel(block.dateLabel)) {
         const dateStr = extractDateFromLabel(block.dateLabel);
         if (dateStr) {
           const parsed = parseDateStr(dateStr);
@@ -438,8 +448,12 @@ export function validateReport(
       // Only run when the library contains region data (opt-in).
       if (validRegionNames.size > 0 && block.heading.trim()) {
         const { parent, subRegions } = parseHeading(block.heading);
-        // Validate the parent region name
-        if (parent && !validRegionNames.has(parent)) {
+        const headingLooksLikeRegion =
+          validRegionNames.has(parent) ||
+          subRegions.some((sub) => validRegionNames.has(sub));
+        if (!headingLooksLikeRegion) {
+          // Manual labels such as "All Regions" or "New Tactic" are not regions.
+        } else if (parent && !validRegionNames.has(parent)) {
           const suggestion = suggestRegion(parent, validRegionNames);
           add({
             type: "invalid_region",
@@ -457,7 +471,7 @@ export function validateReport(
           });
         }
         // Validate each sub-region name
-        for (const sub of subRegions) {
+        for (const sub of headingLooksLikeRegion ? subRegions : []) {
           if (!validRegionNames.has(sub)) {
             const suggestion = suggestRegion(sub, validRegionNames);
             add({
@@ -482,6 +496,13 @@ export function validateReport(
       const seenSigs = new Map<string, number>();
       for (let wi = 0; wi < block.rows.length; wi++) {
         const row = block.rows[wi];
+        if (
+          !row.nameplates.trim() &&
+          !row.languages.trim() &&
+          !row.date.trim()
+        ) {
+          continue;
+        }
         const sig = [
           row.nameplates.trim().toLowerCase(),
           row.languages.trim().toLowerCase(),
@@ -518,6 +539,13 @@ export function validateReport(
       // Cross-row or cross-region duplicate checking causes false positives.
       for (let wi = 0; wi < block.rows.length; wi++) {
         const row = block.rows[wi];
+        if (
+          !row.nameplates.trim() &&
+          !row.languages.trim() &&
+          !row.date.trim()
+        ) {
+          continue;
+        }
         const rowElId = `row-${row.id}`;
         const loc: ValidationLocation = { tacticIndex: ti, regionIndex: ri, rowIndex: wi };
 

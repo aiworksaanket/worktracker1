@@ -189,6 +189,7 @@ The Approval Pending column is only rendered when the selected tactic is Social.
 - Validation skips the entire Tactic Summary tactic (blank tactic lines must not trigger date/weekday warnings). Trafficking Status is never validated.
 - If nothing is live, optional prepended sections (Summary and/or Evergreen) still return a report.
 - New campaigns default OFF; copy-from does **not** copy the setting.
+- After Generate, Edit mode may add/remove/reorder Summary items and Trafficking Status on the in-memory report only. Generate again replaces those edits. Tracker is never written.
 
 ### Evergreen (Settings → Campaign Timeline)
 
@@ -201,10 +202,11 @@ The Approval Pending column is only rendered when the selected tactic is Social.
 - User edits Evergreen in the Timeline preview — no DB persistence for generated content.
 - New campaigns default OFF; copy-from does **not** copy the Evergreen setting.
 - Regenerating replaces the whole report (no duplicate Evergreen sections).
+- Edit mode may add/remove/reorder Evergreen and other tactic sections (title, region lines, nameplate rows) in memory only.
 
 ### Event source
 
-Timeline reads `campaign_tracker_history` where `new_status = 'live'`, filtered by campaign scope and optional date range.
+Timeline Generate reads **current** `campaign_tracker_items` with `status = live` and a `go_live_date` (not `campaign_tracker_history`). Optional date filters apply to those go-live dates. The in-UI editor then mutates only the in-memory `TimelineReport`.
 
 ### Timezone
 

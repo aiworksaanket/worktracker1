@@ -73,9 +73,10 @@ If you cannot log in, ask an admin to create your account. There is no “sign u
 2. Choose campaign type and/or campaign.  
 3. Optional: set a date range.  
 4. Click generate.  
-5. Copy or export the report as your process allows.
+5. Use **Edit** to add, remove, or reorder Tactic Summary items, tactics (headline, region, date, nameplates), and Trafficking Status.  
+6. Copy or export the report as your process allows.
 
-Timeline shows what is **live now**. It does not change Tracker data.
+Timeline shows what is **live now**. It does not change Tracker data. Generate again replaces preview edits.
 
 ---
 

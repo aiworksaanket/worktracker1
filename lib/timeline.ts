@@ -218,6 +218,14 @@ function buildTitle(campaignLabel: string, tacticName: string): string {
   return `${TITLE_PREFIX}${campaignLabel} - ${tacticTitleLabel(tacticName)}${TITLE_SUFFIX}`;
 }
 
+/** Client-facing tactic title for a manually added Timeline section. */
+export function buildTacticReportTitle(
+  campaignLabel: string,
+  tacticName: string
+): string {
+  return buildTitle(campaignLabel, tacticName);
+}
+
 const MONTH_PATTERN =
   /\b(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b/i;
 

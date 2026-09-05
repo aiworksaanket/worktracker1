@@ -34,36 +34,30 @@ export function segmentTopSpacing(
 }
 
 /**
- * Ordered segments for UI and clipboard renderers:
- * Tactic Summary → Trafficking Status → Evergreen → normal tactics.
+ * Ordered segments for UI and clipboard renderers.
+ * Follows `report.tactics` order. Trafficking Status is not a tactic — it
+ * is emitted once, immediately after the Tactic Summary block when present,
+ * otherwise at the end.
  */
 export function timelineRenderSegments(report: TimelineReport): TimelineRenderSegment[] {
   const segments: TimelineRenderSegment[] = [];
-  let index = 0;
+  let traffickingEmitted = false;
 
-  while (
-    index < report.tactics.length &&
-    isTacticSummaryTitle(report.tactics[index].title)
-  ) {
-    segments.push({
-      kind: "tactic",
-      tactic: report.tactics[index],
-      tacticIndex: index,
-    });
-    index += 1;
+  for (let index = 0; index < report.tactics.length; index++) {
+    const tactic = report.tactics[index];
+    segments.push({ kind: "tactic", tactic, tacticIndex: index });
+    if (
+      report.traffickingStatus &&
+      !traffickingEmitted &&
+      isTacticSummaryTitle(tactic.title)
+    ) {
+      segments.push({ kind: "trafficking", block: report.traffickingStatus });
+      traffickingEmitted = true;
+    }
   }
 
-  if (report.traffickingStatus) {
+  if (report.traffickingStatus && !traffickingEmitted) {
     segments.push({ kind: "trafficking", block: report.traffickingStatus });
-  }
-
-  while (index < report.tactics.length) {
-    segments.push({
-      kind: "tactic",
-      tactic: report.tactics[index],
-      tacticIndex: index,
-    });
-    index += 1;
   }
 
   return segments;
