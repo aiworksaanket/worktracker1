@@ -186,10 +186,10 @@ The Approval Pending column is only rendered when the selected tactic is Social.
 - Templates by `campaigns.campaign_type`: **ITTT / GIAG** (7 tactic lines) or **Newcomer** (4 tactic lines). Unsupported types → no section generated.
 - Month/year/first-day/weekday on the Evergreen Display Banners line use campaign dates (same resolver as Evergreen).
 - **Trafficking Status** lives on `TimelineReport.traffickingStatus` — editable free-form text only. Not a `TacticReport`, not a region block. No Google Sheet URL generation, storage, or validation. Users paste links manually after generation.
-- Validation skips the entire Tactic Summary tactic (blank tactic lines must not trigger date/weekday warnings). Trafficking Status is never validated.
+- Filled Regular and Festive Tactic Summary lines use the same date, weekday, spacing, and spelling checks as Timeline Edit. Empty summary status text is still skipped. Trafficking Status is never validated. Update Changes is blocked until summary issues are fixed.
 - If nothing is live, optional prepended sections (Summary and/or Evergreen) still return a report.
 - New campaigns default OFF; copy-from does **not** copy the setting.
-- After Generate, Edit mode may add/remove/reorder Summary items and Trafficking Status on the in-memory report only. Generate again replaces those edits. Tracker is never written.
+- After Generate, Edit mode may add/remove/reorder Summary items and Trafficking Status. **Update Changes** persists Regular and Festive Tactic Summary lines and their order (`campaign_timeline_tactic_summaries`), plus manually added tactics and tactic-section order (`campaign_timeline_manual_edits`). Generate reloads those. Tracker-generated tactic content is still rebuilt from live items. Trafficking Status stays in-memory. Tracker is never written. Copy-from does not copy these saved edits.
 
 ### Festive / Cultural reporting (Campaign Builder)
 

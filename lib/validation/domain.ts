@@ -185,3 +185,204 @@ export function validateGenerateNode(
     nameplateIds: nameplateIds.value,
   });
 }
+
+export type TacticSummaryLineValidated = {
+  heading: string;
+  dateLabel: string;
+};
+
+const MAX_TACTIC_SUMMARY_LINES = 40;
+const MAX_TACTIC_SUMMARY_DATE_LABEL = 300;
+
+/** Regular / Festive Tactic Summary lines saved from Timeline Edit. */
+export function requireTacticSummaryLines(
+  raw: unknown
+): ValidateResult<TacticSummaryLineValidated[]> {
+  if (!Array.isArray(raw)) {
+    return err("Invalid Tactic Summary lines.");
+  }
+  if (raw.length > MAX_TACTIC_SUMMARY_LINES) {
+    return err(
+      `Tactic Summary cannot have more than ${MAX_TACTIC_SUMMARY_LINES} lines.`
+    );
+  }
+  const out: TacticSummaryLineValidated[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") {
+      return err("Invalid Tactic Summary line.");
+    }
+    const row = item as Record<string, unknown>;
+    const heading = requireEntityName(row.heading, "Tactic Summary line");
+    if (!heading.ok) return heading;
+    const dateRaw = row.dateLabel ?? row.date_label ?? "";
+    if (typeof dateRaw !== "string") {
+      return err("Invalid Tactic Summary date.");
+    }
+    const dateLabel = dateRaw.trim();
+    if (dateLabel.length > MAX_TACTIC_SUMMARY_DATE_LABEL) {
+      return err(
+        `Tactic Summary date must be ${MAX_TACTIC_SUMMARY_DATE_LABEL} characters or fewer.`
+      );
+    }
+    out.push({ heading: heading.value, dateLabel });
+  }
+  return ok(out);
+}
+
+const MAX_MANUAL_TIMELINE_TACTICS = 20;
+const MAX_MANUAL_REGIONS = 40;
+const MAX_MANUAL_ROWS = 80;
+const MAX_TIMELINE_TITLE = 400;
+const MAX_MANUAL_FIELD = 300;
+
+export type ManualTimelineTacticValidated = {
+  persistKey: string;
+  title: string;
+  regions: {
+    heading: string;
+    dateLabel: string;
+    rows: { nameplates: string; languages: string; date: string }[];
+  }[];
+};
+
+export type TacticOrderKeyValidated =
+  | { kind: "summary_regular" }
+  | { kind: "summary_festive" }
+  | { kind: "evergreen" }
+  | { kind: "manual"; persistKey: string }
+  | { kind: "generated"; title: string };
+
+function requireShortField(
+  raw: unknown,
+  label: string,
+  allowEmpty = true
+): ValidateResult<string> {
+  if (typeof raw !== "string") return err(`Invalid ${label}.`);
+  if (raw.length > MAX_MANUAL_FIELD) {
+    return err(`${label} must be ${MAX_MANUAL_FIELD} characters or fewer.`);
+  }
+  if (!allowEmpty && !raw.trim()) return err(`${label} is required.`);
+  return ok(raw);
+}
+
+export function requireManualTimelineTactics(
+  raw: unknown
+): ValidateResult<ManualTimelineTacticValidated[]> {
+  if (!Array.isArray(raw)) return err("Invalid manual tactics.");
+  if (raw.length > MAX_MANUAL_TIMELINE_TACTICS) {
+    return err(
+      `Cannot save more than ${MAX_MANUAL_TIMELINE_TACTICS} manual tactics.`
+    );
+  }
+  const out: ManualTimelineTacticValidated[] = [];
+  const keys = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== "object") {
+      return err("Invalid manual tactic.");
+    }
+    const row = item as Record<string, unknown>;
+    const persistKey = requireTrimmed(row.persistKey, "Manual tactic id");
+    if (!persistKey.ok) return persistKey;
+    if (persistKey.value.length > 80) {
+      return err("Manual tactic id is too long.");
+    }
+    if (keys.has(persistKey.value)) {
+      return err("Duplicate manual tactic id.");
+    }
+    keys.add(persistKey.value);
+    const title = requireTrimmed(row.title, "Manual tactic title");
+    if (!title.ok) return title;
+    if (title.value.length > MAX_TIMELINE_TITLE) {
+      return err(
+        `Manual tactic title must be ${MAX_TIMELINE_TITLE} characters or fewer.`
+      );
+    }
+    if (!Array.isArray(row.regions) || row.regions.length > MAX_MANUAL_REGIONS) {
+      return err("Invalid manual tactic regions.");
+    }
+    const regions: ManualTimelineTacticValidated["regions"] = [];
+    for (const regionRaw of row.regions) {
+      if (!regionRaw || typeof regionRaw !== "object") {
+        return err("Invalid manual tactic region.");
+      }
+      const region = regionRaw as Record<string, unknown>;
+      const heading = requireShortField(region.heading, "Region heading");
+      if (!heading.ok) return heading;
+      const dateLabel = requireShortField(
+        region.dateLabel ?? region.date_label ?? "",
+        "Region date"
+      );
+      if (!dateLabel.ok) return dateLabel;
+      const rowsRaw = Array.isArray(region.rows) ? region.rows : [];
+      if (rowsRaw.length > MAX_MANUAL_ROWS) {
+        return err("Too many rows on a manual tactic.");
+      }
+      const rows: ManualTimelineTacticValidated["regions"][number]["rows"] = [];
+      for (const itemRow of rowsRaw) {
+        if (!itemRow || typeof itemRow !== "object") {
+          return err("Invalid manual tactic row.");
+        }
+        const rec = itemRow as Record<string, unknown>;
+        const nameplates = requireShortField(rec.nameplates ?? "", "Nameplates");
+        if (!nameplates.ok) return nameplates;
+        const languages = requireShortField(rec.languages ?? "", "Languages");
+        if (!languages.ok) return languages;
+        const date = requireShortField(rec.date ?? "", "Date");
+        if (!date.ok) return date;
+        rows.push({
+          nameplates: nameplates.value,
+          languages: languages.value,
+          date: date.value,
+        });
+      }
+      regions.push({
+        heading: heading.value,
+        dateLabel: dateLabel.value,
+        rows,
+      });
+    }
+    out.push({
+      persistKey: persistKey.value,
+      title: title.value,
+      regions,
+    });
+  }
+  return ok(out);
+}
+
+export function requireTacticOrderKeys(
+  raw: unknown
+): ValidateResult<TacticOrderKeyValidated[]> {
+  if (!Array.isArray(raw)) return err("Invalid tactic order.");
+  if (raw.length > 80) return err("Tactic order is too long.");
+  const out: TacticOrderKeyValidated[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") return err("Invalid tactic order.");
+    const row = item as Record<string, unknown>;
+    if (
+      row.kind === "summary_regular" ||
+      row.kind === "summary_festive" ||
+      row.kind === "evergreen"
+    ) {
+      out.push({ kind: row.kind });
+      continue;
+    }
+    if (row.kind === "manual") {
+      const persistKey = requireTrimmed(row.persistKey, "Manual tactic id");
+      if (!persistKey.ok) return persistKey;
+      out.push({ kind: "manual", persistKey: persistKey.value });
+      continue;
+    }
+    if (row.kind === "generated") {
+      const title = requireTrimmed(row.title, "Tactic title");
+      if (!title.ok) return title;
+      if (title.value.length > MAX_TIMELINE_TITLE) {
+        return err("Tactic title is too long.");
+      }
+      out.push({ kind: "generated", title: title.value });
+      continue;
+    }
+    return err("Invalid tactic order.");
+  }
+  return ok(out);
+}

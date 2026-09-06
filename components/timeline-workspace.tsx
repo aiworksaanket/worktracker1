@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   generateTimeline,
+  saveTimelineTacticSummaries,
   type TimelineFilters,
 } from "@/app/(protected)/timeline/actions";
 import {
@@ -45,11 +46,17 @@ import {
   TRAFFICKING_STATUS_TEXT_SUFFIX,
   isTacticSummaryTitle,
 } from "@/lib/timeline/tactic-summary-template";
+import { extractTacticSummarySections } from "@/lib/timeline/tactic-summary-persist";
+import {
+  extractManualTactics,
+  extractTacticOrder,
+} from "@/lib/timeline/timeline-edit-persist";
 import { copyReportToClipboard } from "@/lib/timeline-export";
 import {
   validateReport,
   summariseIssues,
   ISSUE_LABEL,
+  isTacticSummaryIssue,
   type ValidationIssue,
   type ValidationLocation,
   type LibrarySet,
@@ -342,16 +349,53 @@ export function TimelineWorkspace({
     });
   }
 
-  /** Save current edits to the in-memory preview. No DB writes. */
+  async function persistTacticSummaries(
+    current: TimelineReport
+  ): Promise<boolean> {
+    if (!campaignId) return true;
+    const extracted = extractTacticSummarySections(current);
+    const result = await saveTimelineTacticSummaries({
+      campaignId,
+      regular: extracted.regular,
+      festive: extracted.festive,
+      manualTactics: extractManualTactics(current),
+      tacticOrder: extractTacticOrder(current),
+    });
+    if (!result.ok) {
+      setError(result.error);
+      return false;
+    }
+    return true;
+  }
+
+  /** Save preview edits and persist Regular / Festive Tactic Summary lines. */
   function handleUpdateChanges() {
     if (!report) return;
+    const summaryIssues = validationIssues.filter((issue) =>
+      isTacticSummaryIssue(issue, report)
+    );
+    if (summaryIssues.length > 0) {
+      setShowValidation(true);
+      setError(
+        "Fix Regular and Festive Tactic Summary issues before saving. Check dates, weekdays, spacing, and spelling."
+      );
+      return;
+    }
     const baseline = savedReport ?? generatedReport;
     const summary = computeChangeSummary(baseline, report);
     setSavedReport(structuredClone(report));
-    setIsModified(false);
-    setUpdateSummary(summary);
-    setShowUpdateDone(true);
-    setTimeout(() => setShowUpdateDone(false), 5000);
+    setError(null);
+    startTransition(async () => {
+      const persisted = await persistTacticSummaries(report);
+      if (!persisted) {
+        setIsModified(true);
+        return;
+      }
+      setIsModified(false);
+      setUpdateSummary(summary);
+      setShowUpdateDone(true);
+      setTimeout(() => setShowUpdateDone(false), 5000);
+    });
   }
 
   async function handleCopy() {
@@ -416,6 +460,8 @@ export function TimelineWorkspace({
         id: newReportId("tac"),
         title: buildTacticReportTitle(campaignLabelForEditor(), name),
         regions,
+        manual: true,
+        persistKey: newReportId("man"),
       });
     });
     resetAddTacticForm();
@@ -684,6 +730,8 @@ export function TimelineWorkspace({
                       hasPrevious={hasPrevious}
                       spacing={spacing}
                       isEditing={isEditing}
+                      highlightedId={highlightedId}
+                      highlightedField={highlightedField}
                       mutate={mutate}
                       move={move}
                     />
@@ -781,10 +829,29 @@ export function TimelineWorkspace({
           <div className="flex flex-col gap-2 pt-2">
             <Button
               onClick={() => {
-                handleUpdateChanges();
+                if (!report) return;
+                const summaryIssues = validationIssues.filter((issue) =>
+                  isTacticSummaryIssue(issue, report)
+                );
+                if (summaryIssues.length > 0) {
+                  setShowUnsavedDialog(false);
+                  setShowValidation(true);
+                  setError(
+                    "Fix Regular and Festive Tactic Summary issues before saving. Check dates, weekdays, spacing, and spelling."
+                  );
+                  return;
+                }
+                const current = report;
+                const filters = pendingFilters;
                 setShowUnsavedDialog(false);
-                if (pendingFilters) doGenerate(pendingFilters);
                 setPendingFilters(null);
+                startTransition(async () => {
+                  const persisted = await persistTacticSummaries(current);
+                  if (!persisted) return;
+                  setSavedReport(structuredClone(current));
+                  setIsModified(false);
+                  if (filters) doGenerate(filters);
+                });
               }}
             >
               Update Changes, then Generate
@@ -1095,6 +1162,9 @@ const TIMELINE_SECTION_SPACING = {
 /** Indented numbered lines (summary + evergreen + normal regions). */
 const TIMELINE_LINE_CLASS = cn("pl-6", TIMELINE_BODY_TEXT_CLASS);
 
+/** Red ring applied to the specific inline field being flagged. */
+const FH = "rounded-sm bg-destructive/10 ring-1 ring-inset ring-destructive/40";
+
 /** Trafficking Status label — bold, no underline. */
 const TIMELINE_TRAFFICKING_LABEL_CLASS = cn(
   TIMELINE_BODY_TEXT_CLASS,
@@ -1135,6 +1205,8 @@ function TacticSummarySection({
   hasPrevious,
   spacing,
   isEditing,
+  highlightedId,
+  highlightedField,
   mutate,
   move,
 }: {
@@ -1146,6 +1218,8 @@ function TacticSummarySection({
   hasPrevious: boolean;
   spacing: SegmentTopSpacing;
   isEditing: boolean;
+  highlightedId: string | null;
+  highlightedField: ValidationLocation["field"] | null;
   mutate: (fn: (draft: TimelineReport) => void) => void;
   move: <T>(arr: T[], i: number, dir: -1 | 1) => void;
 }) {
@@ -1213,6 +1287,8 @@ function TacticSummarySection({
             regionIndex={ri}
             regionCount={tactic.regions.length}
             isEditing={isEditing}
+            highlightedId={highlightedId}
+            highlightedField={highlightedField}
             mutate={mutate}
             move={move}
           />
@@ -1276,6 +1352,8 @@ function SummaryLineView({
   regionIndex,
   regionCount,
   isEditing,
+  highlightedId,
+  highlightedField,
   mutate,
   move,
 }: {
@@ -1285,11 +1363,15 @@ function SummaryLineView({
   regionIndex: number;
   regionCount: number;
   isEditing: boolean;
+  highlightedId: string | null;
+  highlightedField: ValidationLocation["field"] | null;
   mutate: (fn: (draft: TimelineReport) => void) => void;
   move: <T>(arr: T[], i: number, dir: -1 | 1) => void;
 }) {
+  const regionElId = `region-${block.id}`;
+  const regionHit = highlightedId === regionElId;
   return (
-    <div className={TIMELINE_LINE_CLASS}>
+    <div id={regionElId} className={TIMELINE_LINE_CLASS}>
       <div className="flex flex-wrap items-baseline gap-x-1 gap-y-0.5">
         <span className="shrink-0 tabular-nums font-bold">{index + 1}.</span>
         {isEditing ? (
@@ -1304,7 +1386,8 @@ function SummaryLineView({
               }
               className={cn(
                 TIMELINE_BODY_TEXT_CLASS,
-                "font-bold bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none min-w-[140px]"
+                "font-bold bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none min-w-[140px]",
+                regionHit && highlightedField === "heading" && FH
               )}
             />
             <span className="font-bold">:</span>
@@ -1318,7 +1401,8 @@ function SummaryLineView({
               }
               className={cn(
                 TIMELINE_BODY_TEXT_CLASS,
-                "font-normal bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none min-w-[180px] flex-1"
+                "font-normal bg-transparent border-b border-dashed border-border/60 focus:border-primary outline-none min-w-[180px] flex-1",
+                regionHit && highlightedField === "dateLabel" && FH
               )}
               placeholder="Status text"
             />
@@ -1562,9 +1646,6 @@ function TacticView({
 }
 
 // ─── Region block ─────────────────────────────────────────────────────────────
-
-/** Red ring applied to the specific inline field being flagged. */
-const FH = "rounded-sm bg-destructive/10 ring-1 ring-inset ring-destructive/40";
 
 function RegionView({
   block,

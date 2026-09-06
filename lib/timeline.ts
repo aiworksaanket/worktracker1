@@ -12,9 +12,9 @@
  *     • ATL: Fully live by Jun 17 (Wed)
  *         ○ ...
  *
- * One titled report is produced per Tactic. The report is a *temporary working
- * document*: it is never persisted and never mutates Tracker / Structure /
- * History data. The Timeline Workspace lets the user edit it in-memory.
+ * One titled report is produced per Tactic. Tracker / Structure / History are
+ * never written. Tactic Summary lines, manually added tactics, and tactic
+ * order can be saved separately for the next Generate.
  */
 
 // ─── Raw input ───────────────────────────────────────────────────────────────
@@ -178,6 +178,10 @@ export type TacticReport = {
   /** Full title line. Editable. */
   title: string;
   regions: ReportRegionBlock[];
+  /** True when the user added this tactic in Timeline Edit (not from Tracker). */
+  manual?: boolean;
+  /** Stable id for saved manual tactics / order. */
+  persistKey?: string;
 };
 
 /** Editable free-form link/text block — not a tactic or region. */

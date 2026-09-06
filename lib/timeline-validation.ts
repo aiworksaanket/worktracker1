@@ -23,11 +23,21 @@
  * Region-level (region header dateLabel)
  *   • Invalid / missing weekday in "Jun 12 (Fri) onwards"
  *   • Invalid / missing weekday in "Fully live by Jun 25 (Thu)"
+ *
+ * Tactic Summary lines (Regular and Festive; empty status text is skipped)
+ *   • Date / weekday match (including "All Regions - Sep 4 (Thurs)")
+ *   • Extra / missing spaces
+ *   • Heading and "All Regions" spelling
  */
 
 import { CAMPAIGN_TZ, formatDate, isAllLangLanguages } from "./timeline";
 import type { TimelineReport } from "./timeline";
-import { isTacticSummaryTitle } from "@/lib/timeline/tactic-summary-template";
+import { isRegularTacticSummaryTitle } from "@/lib/timeline/tactic-summary-persist";
+import {
+  KNOWN_TACTIC_SUMMARY_HEADINGS,
+  TACTIC_SUMMARY_ALL_REGIONS,
+  isTacticSummaryTitle,
+} from "@/lib/timeline/tactic-summary-template";
 
 /** Rows merged by went-live date embed "Nameplate (langs)" segments in nameplates. */
 function isDateGroupedRow(row: { nameplates: string; languages: string }): boolean {
@@ -95,7 +105,8 @@ export type ValidationIssueType =
   | "invalid_region"
   | "invalid_sub_region"
   | "extra_space"
-  | "duplicate_entry";
+  | "duplicate_entry"
+  | "spelling";
 
 export type ValidationLocation = {
   tacticIndex: number;
@@ -291,6 +302,92 @@ function parseHeading(heading: string): { parent: string; subRegions: string[] }
  * then the shortest valid name that contains the invalid name as a substring.
  * Returns null if no reasonable match is found.
  */
+function editDistance(a: string, b: string): number {
+  const s = a.toLowerCase();
+  const t = b.toLowerCase();
+  const rows = s.length + 1;
+  const cols = t.length + 1;
+  const dp: number[][] = Array.from({ length: rows }, () => Array(cols).fill(0));
+  for (let i = 0; i < rows; i++) dp[i][0] = i;
+  for (let j = 0; j < cols; j++) dp[0][j] = j;
+  for (let i = 1; i < rows; i++) {
+    for (let j = 1; j < cols; j++) {
+      dp[i][j] =
+        s[i - 1] === t[j - 1]
+          ? dp[i - 1][j - 1]
+          : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+    }
+  }
+  return dp[s.length][t.length];
+}
+
+function suggestKnownLabel(
+  invalid: string,
+  known: readonly string[],
+  maxDistance = 4
+): string | null {
+  const trimmed = invalid.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  for (const value of known) {
+    if (value.toLowerCase() === lower) return value;
+  }
+  let best: string | null = null;
+  let bestDistance = maxDistance + 1;
+  for (const value of known) {
+    const distance = editDistance(trimmed, value);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = value;
+    }
+  }
+  return bestDistance <= maxDistance ? best : null;
+}
+
+function normalizeSummarySpacing(value: string): string {
+  return value
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s,/g, ",")
+    .replace(/\s*-\s*/g, " - ")
+    .trim();
+}
+
+function splitSummaryDateLabel(label: string): {
+  prefix: string | null;
+  datePart: string | null;
+  malformedDash: boolean;
+} {
+  const raw = label;
+  const structured = extractDateFromLabel(raw.trim());
+  if (structured && isStructuredRegionDateLabel(raw) && parseDateStr(structured)) {
+    return { prefix: null, datePart: structured, malformedDash: false };
+  }
+
+  const loose = raw.match(/^(.*?)(\s*-\s*)(.+)$/);
+  if (loose) {
+    const prefix = loose[1];
+    const datePart = loose[3];
+    const dash = loose[2];
+    if (parseDateStr(datePart.trim())) {
+      return {
+        prefix,
+        datePart: datePart.trim(),
+        malformedDash: dash !== " - ",
+      };
+    }
+  }
+
+  if (parseDateStr(raw.trim())) {
+    return { prefix: null, datePart: raw.trim(), malformedDash: false };
+  }
+
+  return {
+    prefix: null,
+    datePart: structured && parseDateStr(structured) ? structured : null,
+    malformedDash: false,
+  };
+}
+
 function suggestRegion(invalid: string, validRegions: Set<string>): string | null {
   const lower = invalid.toLowerCase();
   // 1. Case-insensitive exact match
@@ -323,6 +420,339 @@ export type LibrarySet = {
   validRegionNames: Set<string>;
 };
 
+function validateTacticSummaryTactic(
+  tactic: TimelineReport["tactics"][number],
+  ti: number,
+  generatedAt: string,
+  validRegionNames: Set<string>,
+  add: (issue: Omit<ValidationIssue, "id">) => void
+) {
+  const tacticLabel = isRegularTacticSummaryTitle(tactic.title)
+    ? "Regular Tactic Summary"
+    : "Festive Tactic Summary";
+
+  for (let ri = 0; ri < tactic.regions.length; ri++) {
+    const block = tactic.regions[ri];
+    const regionElId = `region-${block.id}`;
+    const heading = block.heading;
+    const dateLabel = block.dateLabel;
+
+    if (heading !== normalizeSummarySpacing(heading) && heading.trim()) {
+      const fixed = normalizeSummarySpacing(heading);
+      add({
+        type: "extra_space",
+        severity: "warning",
+        message: `Extra or missing space in Tactic Summary heading`,
+        location: { tacticIndex: ti, regionIndex: ri, field: "heading" },
+        context: {
+          tactic: tacticLabel,
+          region: heading.trim() || "Summary line",
+          fieldLabel: "Formatting",
+          currentValue: heading,
+          expectedValue: fixed,
+        },
+        elementId: regionElId,
+        suggestion: fixed,
+        fix: (draft) => {
+          draft.tactics[ti].regions[ri].heading = fixed;
+        },
+      });
+    }
+
+    if (heading.trim()) {
+      const headingSuggestion = suggestKnownLabel(
+        heading,
+        KNOWN_TACTIC_SUMMARY_HEADINGS
+      );
+      if (
+        headingSuggestion &&
+        heading.trim() !== headingSuggestion &&
+        normalizeSummarySpacing(heading) !== headingSuggestion
+      ) {
+        add({
+          type: "spelling",
+          severity: "warning",
+          message: `Check Tactic Summary heading spelling`,
+          location: { tacticIndex: ti, regionIndex: ri, field: "heading" },
+          context: {
+            tactic: tacticLabel,
+            region: heading.trim(),
+            fieldLabel: "Heading",
+            currentValue: heading.trim(),
+            expectedValue: headingSuggestion,
+          },
+          elementId: regionElId,
+          suggestion: headingSuggestion,
+          fix: (draft) => {
+            draft.tactics[ti].regions[ri].heading = headingSuggestion;
+          },
+        });
+      }
+    }
+
+    if (!dateLabel.trim()) continue;
+
+    if (dateLabel !== normalizeSummarySpacing(dateLabel)) {
+      const fixed = normalizeSummarySpacing(dateLabel);
+      add({
+        type: "extra_space",
+        severity: "warning",
+        message: `Extra or missing space in Tactic Summary date`,
+        location: { tacticIndex: ti, regionIndex: ri, field: "dateLabel" },
+        context: {
+          tactic: tacticLabel,
+          region: heading.trim() || "Summary line",
+          fieldLabel: "Formatting",
+          currentValue: dateLabel,
+          expectedValue: fixed,
+        },
+        elementId: regionElId,
+        suggestion: fixed,
+        fix: (draft) => {
+          draft.tactics[ti].regions[ri].dateLabel = fixed;
+        },
+      });
+    }
+
+    const split = splitSummaryDateLabel(dateLabel);
+    if (split.prefix !== null) {
+      const prefixTrim = split.prefix.trim();
+      const allRegionsMatch = suggestKnownLabel(
+        prefixTrim,
+        [TACTIC_SUMMARY_ALL_REGIONS],
+        3
+      );
+      if (
+        allRegionsMatch === TACTIC_SUMMARY_ALL_REGIONS &&
+        prefixTrim !== TACTIC_SUMMARY_ALL_REGIONS
+      ) {
+        const fixedDate = split.datePart
+          ? canonicalizeSummaryDate(split.datePart, generatedAt) ??
+            normalizeSummarySpacing(split.datePart)
+          : "";
+        const fixed = fixedDate
+          ? `${TACTIC_SUMMARY_ALL_REGIONS} - ${fixedDate}`
+          : TACTIC_SUMMARY_ALL_REGIONS;
+        add({
+          type: "spelling",
+          severity: "warning",
+          message: `Check "All Regions" spelling`,
+          location: { tacticIndex: ti, regionIndex: ri, field: "dateLabel" },
+          context: {
+            tactic: tacticLabel,
+            region: heading.trim() || "Summary line",
+            fieldLabel: "Scope",
+            currentValue: prefixTrim,
+            expectedValue: TACTIC_SUMMARY_ALL_REGIONS,
+          },
+          elementId: regionElId,
+          suggestion: fixed,
+          fix: (draft) => {
+            draft.tactics[ti].regions[ri].dateLabel = fixed;
+          },
+        });
+      } else if (
+        prefixTrim &&
+        validRegionNames.size > 0 &&
+        !validRegionNames.has(prefixTrim) &&
+        allRegionsMatch !== TACTIC_SUMMARY_ALL_REGIONS
+      ) {
+        const regionSuggestion = suggestRegion(prefixTrim, validRegionNames);
+        if (regionSuggestion && regionSuggestion !== prefixTrim) {
+          const rest = split.datePart
+            ? canonicalizeSummaryDate(split.datePart, generatedAt) ??
+              normalizeSummarySpacing(split.datePart)
+            : "";
+          const fixed = rest ? `${regionSuggestion} - ${rest}` : regionSuggestion;
+          add({
+            type: "spelling",
+            severity: "warning",
+            message: `Check region spelling in Tactic Summary`,
+            location: { tacticIndex: ti, regionIndex: ri, field: "dateLabel" },
+            context: {
+              tactic: tacticLabel,
+              region: heading.trim() || "Summary line",
+              fieldLabel: "Region",
+              currentValue: prefixTrim,
+              expectedValue: regionSuggestion,
+            },
+            elementId: regionElId,
+            suggestion: fixed,
+            fix: (draft) => {
+              draft.tactics[ti].regions[ri].dateLabel = fixed;
+            },
+          });
+        }
+      }
+    }
+
+    const dateStr = split.datePart;
+    if (!dateStr) {
+      add({
+        type: "invalid_date",
+        severity: "error",
+        message: `Unrecognised Tactic Summary date format`,
+        location: { tacticIndex: ti, regionIndex: ri, field: "dateLabel" },
+        context: {
+          tactic: tacticLabel,
+          region: heading.trim() || "Summary line",
+          fieldLabel: "Date",
+          currentValue: dateLabel,
+          expectedValue: "All Regions - Mon DD (Weekday)",
+        },
+        elementId: regionElId,
+      });
+      continue;
+    }
+
+    const parsed = parseDateStr(dateStr);
+    if (!parsed) {
+      add({
+        type: "invalid_date",
+        severity: "error",
+        message: `Unrecognised Tactic Summary date format`,
+        location: { tacticIndex: ti, regionIndex: ri, field: "dateLabel" },
+        context: {
+          tactic: tacticLabel,
+          region: heading.trim() || "Summary line",
+          fieldLabel: "Date",
+          currentValue: dateStr,
+          expectedValue: "Mon DD (Weekday)",
+        },
+        elementId: regionElId,
+      });
+      continue;
+    }
+
+    if (isImpossibleDate(parsed.month, parsed.day, generatedAt)) {
+      add({
+        type: "invalid_date",
+        severity: "error",
+        message: `Impossible date in Tactic Summary`,
+        location: { tacticIndex: ti, regionIndex: ri, field: "dateLabel" },
+        context: {
+          tactic: tacticLabel,
+          region: heading.trim() || "Summary line",
+          fieldLabel: "Date",
+          currentValue: dateStr,
+        },
+        elementId: regionElId,
+      });
+      continue;
+    }
+
+    const canonicalDate = buildCorrectedDate(parsed.month, parsed.day, generatedAt);
+    const prefixForFix =
+      split.prefix !== null &&
+      suggestKnownLabel(split.prefix.trim(), [TACTIC_SUMMARY_ALL_REGIONS], 3) ===
+        TACTIC_SUMMARY_ALL_REGIONS
+        ? TACTIC_SUMMARY_ALL_REGIONS
+        : split.prefix !== null
+          ? normalizeSummarySpacing(split.prefix)
+          : null;
+    const rebuilt = prefixForFix
+      ? `${prefixForFix} - ${canonicalDate}`
+      : canonicalDate;
+
+    if (!parsed.weekday) {
+      add({
+        type: "missing_weekday",
+        severity: "error",
+        message: `Missing weekday in Tactic Summary date`,
+        location: { tacticIndex: ti, regionIndex: ri, field: "dateLabel" },
+        context: {
+          tactic: tacticLabel,
+          region: heading.trim() || "Summary line",
+          fieldLabel: "Date",
+          currentValue: dateStr,
+          expectedValue: canonicalDate,
+        },
+        elementId: regionElId,
+        suggestion: rebuilt,
+        fix: (draft) => {
+          draft.tactics[ti].regions[ri].dateLabel = rebuilt;
+        },
+      });
+      continue;
+    }
+
+    const actual = getActualWeekday(parsed.month, parsed.day, generatedAt);
+    if (actual && actual.slice(0, 3) !== parsed.weekday.slice(0, 3)) {
+      add({
+        type: "weekday_mismatch",
+        severity: "error",
+        message: `Incorrect weekday in Tactic Summary — should be (${actual === "Thu" ? "Thurs" : actual})`,
+        location: { tacticIndex: ti, regionIndex: ri, field: "dateLabel" },
+        context: {
+          tactic: tacticLabel,
+          region: heading.trim() || "Summary line",
+          fieldLabel: "Weekday",
+          currentValue: dateStr,
+          expectedValue: canonicalDate,
+        },
+        elementId: regionElId,
+        suggestion: rebuilt,
+        fix: (draft) => {
+          draft.tactics[ti].regions[ri].dateLabel = rebuilt;
+        },
+      });
+      continue;
+    }
+
+    const dateLooksCanonical = normalizeSummarySpacing(dateStr) === canonicalDate;
+    if (!dateLooksCanonical) {
+      add({
+        type: "spelling",
+        severity: "warning",
+        message: `Use the standard Tactic Summary date spelling`,
+        location: { tacticIndex: ti, regionIndex: ri, field: "dateLabel" },
+        context: {
+          tactic: tacticLabel,
+          region: heading.trim() || "Summary line",
+          fieldLabel: "Date",
+          currentValue: dateStr,
+          expectedValue: canonicalDate,
+        },
+        elementId: regionElId,
+        suggestion: rebuilt,
+        fix: (draft) => {
+          draft.tactics[ti].regions[ri].dateLabel = rebuilt;
+        },
+      });
+    } else if (split.malformedDash && prefixForFix) {
+      add({
+        type: "extra_space",
+        severity: "warning",
+        message: `Use a single space around the dash in Tactic Summary`,
+        location: { tacticIndex: ti, regionIndex: ri, field: "dateLabel" },
+        context: {
+          tactic: tacticLabel,
+          region: heading.trim() || "Summary line",
+          fieldLabel: "Formatting",
+          currentValue: dateLabel,
+          expectedValue: rebuilt,
+        },
+        elementId: regionElId,
+        suggestion: rebuilt,
+        fix: (draft) => {
+          draft.tactics[ti].regions[ri].dateLabel = rebuilt;
+        },
+      });
+    }
+  }
+}
+
+function canonicalizeSummaryDate(
+  dateStr: string,
+  generatedAt: string
+): string | null {
+  const parsed = parseDateStr(dateStr);
+  if (!parsed || isImpossibleDate(parsed.month, parsed.day, generatedAt)) {
+    return null;
+  }
+  return buildCorrectedDate(parsed.month, parsed.day, generatedAt);
+}
+
 /**
  * Scan the in-memory report and return all validation issues.
  *
@@ -346,7 +776,10 @@ export function validateReport(
 
   for (let ti = 0; ti < report.tactics.length; ti++) {
     const tactic = report.tactics[ti];
-    if (isTacticSummaryTitle(tactic.title)) continue;
+    if (isTacticSummaryTitle(tactic.title)) {
+      validateTacticSummaryTactic(tactic, ti, generatedAt, validRegionNames, add);
+      continue;
+    }
 
     const tacticLabel = extractTacticLabel(tactic.title);
 
@@ -997,4 +1430,40 @@ export const ISSUE_LABEL: Record<ValidationIssueType, string> = {
   invalid_sub_region: "Invalid Sub Region",
   extra_space: "Extra Spacing",
   duplicate_entry: "Duplicate Row",
+  spelling: "Spelling",
 };
+
+export function isTacticSummaryIssue(
+  issue: ValidationIssue,
+  report: TimelineReport
+): boolean {
+  const tactic = report.tactics[issue.location.tacticIndex];
+  return Boolean(tactic && isTacticSummaryTitle(tactic.title));
+}
+
+/** Server-side date/weekday errors for one saved Tactic Summary line. */
+export function tacticSummaryLineErrorMessages(
+  heading: string,
+  dateLabel: string,
+  generatedAt: string
+): string[] {
+  const issues: ValidationIssue[] = [];
+  let seq = 0;
+  validateTacticSummaryTactic(
+    {
+      id: "summary",
+      title: "[TDA] Toyota - Campaign - MC Assets In-market Status:",
+      regions: [{ id: "line", heading, dateLabel, rows: [] }],
+    },
+    0,
+    generatedAt,
+    new Set(),
+    (issue) => {
+      seq += 1;
+      issues.push({ ...issue, id: `v${seq}` });
+    }
+  );
+  return issues
+    .filter((issue) => issue.severity === "error")
+    .map((issue) => issue.message);
+}

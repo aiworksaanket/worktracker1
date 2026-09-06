@@ -140,6 +140,31 @@ export type CampaignReportingStreamNameplate = {
   created_at: string;
 };
 
+export type TimelineTacticSummaryKind = "regular" | "festive";
+
+export type CampaignTimelineTacticSummaryLine = {
+  heading: string;
+  date_label: string;
+};
+
+/** Saved Regular or Festive Tactic Summary lines for one campaign. */
+export type CampaignTimelineTacticSummary = {
+  id: string;
+  campaign_id: string;
+  kind: TimelineTacticSummaryKind;
+  lines: CampaignTimelineTacticSummaryLine[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type CampaignTimelineManualEdits = {
+  campaign_id: string;
+  manual_tactics: unknown[];
+  tactic_order: unknown[];
+  created_at: string;
+  updated_at: string;
+};
+
 /** A campaign type (P&S, ITTT, Newcomer, …). */
 export type CampaignType = {
   id: string;
@@ -982,6 +1007,44 @@ export type Database = {
           stream_id?: string;
           nameplate_id?: string;
           created_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_timeline_tactic_summaries: {
+        Row: CampaignTimelineTacticSummary;
+        Insert: {
+          id?: string;
+          campaign_id: string;
+          kind: TimelineTacticSummaryKind;
+          lines?: CampaignTimelineTacticSummaryLine[];
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_id?: string;
+          kind?: TimelineTacticSummaryKind;
+          lines?: CampaignTimelineTacticSummaryLine[];
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      campaign_timeline_manual_edits: {
+        Row: CampaignTimelineManualEdits;
+        Insert: {
+          campaign_id: string;
+          manual_tactics?: unknown[];
+          tactic_order?: unknown[];
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          campaign_id?: string;
+          manual_tactics?: unknown[];
+          tactic_order?: unknown[];
+          created_at?: string;
+          updated_at?: string;
         };
         Relationships: [];
       };

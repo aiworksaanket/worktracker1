@@ -39,8 +39,29 @@ import {
   type TraffickingStatusBlock,
 } from "@/lib/timeline";
 import { isEvergreenTitle } from "@/lib/timeline/render-sections";
+import {
+  applyPersistedSummaryLines,
+  parsePersistedSummaryLines,
+  toStoredSummaryLines,
+  type CampaignTacticSummarySnapshot,
+  type TacticSummaryPersistedLine,
+} from "@/lib/timeline/tactic-summary-persist";
+import {
+  applySavedTacticOrder,
+  manualTacticsToReports,
+  parsePersistedManualTactics,
+  parsePersistedTacticOrder,
+  type PersistedManualTactic,
+  type TacticOrderKey,
+} from "@/lib/timeline/timeline-edit-persist";
 import { isTacticSummaryTitle } from "@/lib/timeline/tactic-summary-template";
-import { requireCampaignTypeName } from "@/lib/validation/domain";
+import { tacticSummaryLineErrorMessages } from "@/lib/timeline-validation";
+import {
+  requireCampaignTypeName,
+  requireManualTimelineTactics,
+  requireTacticOrderKeys,
+  requireTacticSummaryLines,
+} from "@/lib/validation/domain";
 import {
   optionalDateKey,
   requireDateRange,
@@ -53,8 +74,8 @@ import {
  * The Timeline is generated *dynamically* on every Generate click from fresh
  * `campaign_tracker_items` status plus each item's stored `go_live_date`.
  * Items that were moved back to pending are excluded even if they were live
- * in the past. Nothing here mutates Tracker / Structure / History data —
- * it is read-only.
+ * in the past. Generate does not mutate Tracker / Structure / History.
+ * Update Changes may persist Regular / Festive Tactic Summary lines only.
  *
  * Region / Tactic are resolved by joining campaign_tracker_items
  * → campaign_structures (region_name, tactic_id). Region parent / ordering
@@ -470,12 +491,40 @@ export async function generateTimeline(
       }
     }
 
-    const tactics = [
+    if (campaignId) {
+      const savedSummaries = await loadCampaignTacticSummaries(
+        supabase,
+        campaignId
+      );
+      if (savedSummaries.regular && summaryTactics[0]) {
+        summaryTactics[0] = applyPersistedSummaryLines(
+          summaryTactics[0],
+          savedSummaries.regular
+        );
+      }
+      if (savedSummaries.festive && festiveSummary) {
+        festiveSummary = applyPersistedSummaryLines(
+          festiveSummary,
+          savedSummaries.festive
+        );
+      }
+    }
+
+    const generatedTactics = [
       ...summaryTactics,
       ...(festiveSummary ? [festiveSummary] : []),
       ...evergreenTactics,
       ...interleaved,
     ];
+
+    const extras = campaignId
+      ? await loadCampaignTimelineManualEdits(supabase, campaignId)
+      : { manuals: [], order: [] };
+    const tactics = applySavedTacticOrder(
+      generatedTactics,
+      extras.manuals,
+      extras.order.length > 0 ? extras.order : null
+    );
 
     return {
       ok: true,
@@ -830,4 +879,147 @@ function buildHeadingLiveStatusByKey(
     });
   }
   return result;
+}
+
+async function loadCampaignTacticSummaries(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  campaignId: string
+): Promise<CampaignTacticSummarySnapshot> {
+  const { data } = await supabase
+    .from("campaign_timeline_tactic_summaries")
+    .select("kind, lines")
+    .eq("campaign_id", campaignId)
+    .returns<{ kind: "regular" | "festive"; lines: unknown }[]>();
+
+  const snapshot: CampaignTacticSummarySnapshot = {
+    regular: null,
+    festive: null,
+  };
+  for (const row of data ?? []) {
+    const lines = parsePersistedSummaryLines(row.lines);
+    if (!lines) continue;
+    if (row.kind === "regular") snapshot.regular = lines;
+    if (row.kind === "festive") snapshot.festive = lines;
+  }
+  return snapshot;
+}
+
+async function loadCampaignTimelineManualEdits(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  campaignId: string
+): Promise<{ manuals: TacticReport[]; order: TacticOrderKey[] }> {
+  const { data } = await supabase
+    .from("campaign_timeline_manual_edits")
+    .select("manual_tactics, tactic_order")
+    .eq("campaign_id", campaignId)
+    .maybeSingle()
+    .returns<{ manual_tactics: unknown; tactic_order: unknown }>();
+
+  if (!data) return { manuals: [], order: [] };
+  return {
+    manuals: manualTacticsToReports(parsePersistedManualTactics(data.manual_tactics)),
+    order: parsePersistedTacticOrder(data.tactic_order),
+  };
+}
+
+export type SaveTimelineTacticSummariesInput = {
+  campaignId: string;
+  regular?: TacticSummaryPersistedLine[] | null;
+  festive?: TacticSummaryPersistedLine[] | null;
+  manualTactics?: PersistedManualTactic[];
+  tacticOrder?: TacticOrderKey[];
+};
+
+export async function saveTimelineTacticSummaries(
+  input: SaveTimelineTacticSummariesInput
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const campaignId = requireUuid(input.campaignId, "campaign");
+    if (!campaignId.ok) return { ok: false, error: campaignId.error };
+
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Not authenticated." };
+
+    const kinds: {
+      kind: "regular" | "festive";
+      lines: TacticSummaryPersistedLine[] | null | undefined;
+    }[] = [
+      { kind: "regular", lines: input.regular },
+      { kind: "festive", lines: input.festive },
+    ];
+
+    for (const entry of kinds) {
+      if (entry.lines === undefined || entry.lines === null) continue;
+      const parsed = requireTacticSummaryLines(entry.lines);
+      if (!parsed.ok) return { ok: false, error: parsed.error };
+      const generatedAt = new Date().toISOString();
+      for (const line of parsed.value) {
+        const lineErrors = tacticSummaryLineErrorMessages(
+          line.heading,
+          line.dateLabel,
+          generatedAt
+        );
+        if (lineErrors.length > 0) {
+          return {
+            ok: false,
+            error: `${line.heading}: ${lineErrors[0]}`,
+          };
+        }
+      }
+
+      const { error } = await supabase
+        .from("campaign_timeline_tactic_summaries")
+        .upsert(
+          {
+            campaign_id: campaignId.value,
+            kind: entry.kind,
+            lines: toStoredSummaryLines(parsed.value),
+          },
+          { onConflict: "campaign_id,kind" }
+        );
+      if (error) {
+        return failFromDb(
+          error,
+          { action: "saveTimelineTacticSummaries" },
+          "Failed to save Tactic Summary."
+        );
+      }
+    }
+
+    if (input.manualTactics !== undefined || input.tacticOrder !== undefined) {
+      const manuals = requireManualTimelineTactics(input.manualTactics ?? []);
+      if (!manuals.ok) return { ok: false, error: manuals.error };
+      const order = requireTacticOrderKeys(input.tacticOrder ?? []);
+      if (!order.ok) return { ok: false, error: order.error };
+
+      const { error: extrasError } = await supabase
+        .from("campaign_timeline_manual_edits")
+        .upsert(
+          {
+            campaign_id: campaignId.value,
+            manual_tactics: manuals.value,
+            tactic_order: order.value,
+          },
+          { onConflict: "campaign_id" }
+        );
+      if (extrasError) {
+        return failFromDb(
+          extrasError,
+          { action: "saveTimelineTacticSummaries" },
+          "Failed to save Timeline tactics."
+        );
+      }
+    }
+
+    return { ok: true };
+  } catch (error) {
+    return toCaughtActionFailure(
+      error,
+      { action: "saveTimelineTacticSummaries" },
+      "Failed to save Tactic Summary."
+    );
+  }
 }

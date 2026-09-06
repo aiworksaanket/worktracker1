@@ -34,6 +34,17 @@ export const TACTIC_SUMMARY_LINES_ITTT: readonly TacticSummaryLineDef[] = [
   { label: "Offer DOOHs & Fantuan Banners" },
 ];
 
+/** Known Tactic Summary headings, including Festive Social Animated. */
+export const KNOWN_TACTIC_SUMMARY_HEADINGS: readonly string[] = [
+  ...new Set([
+    ...TACTIC_SUMMARY_LINES_NEWCOMER.map((line) => line.label),
+    ...TACTIC_SUMMARY_LINES_ITTT.map((line) => line.label),
+    "Social Animated",
+  ]),
+];
+
+export const TACTIC_SUMMARY_ALL_REGIONS = "All Regions";
+
 /** Tactic Summary template for a campaign type, or null when unsupported. */
 export function tacticSummaryLinesForCampaignType(
   campaignType: string
